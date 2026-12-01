@@ -1,0 +1,18 @@
+{
+  "name": "Z8 Server Mini",
+  "short_name": "Z8 Mini",
+  "description": "Điều khiển nhanh Server & Bot Telegram Z8",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

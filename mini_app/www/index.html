@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Z8 Mini">
+  <meta name="theme-color" content="#0f172a">
+  <link rel="manifest" href="./manifest.json">
+  <link rel="apple-touch-icon" href="./icon.svg">
+  <link rel="icon" type="image/svg+xml" href="./icon.svg">
+  <title>Z8 Server Mini</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --sky: #0284c7;
+      --sky-light: #38bdf8;
+      --green: #16a34a;
+      --red: #dc2626;
+      --amber: #d97706;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      padding: calc(14px + env(safe-area-inset-top)) 14px calc(20px + env(safe-area-inset-bottom));
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      min-height: 100vh;
+    }
+    .wrap { max-width: 480px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+    .header {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .brand { font-size: 17px; font-weight: 800; color: var(--sky-light); letter-spacing: .3px; }
+    .badge {
+      font-size: 12px;
+      font-weight: 700;
+      padding: 5px 10px;
+      border-radius: 999px;
+      background: #334155;
+      color: #fde047;
+      white-space: nowrap;
+    }
+    .badge.on { background: rgba(22,163,74,.2); color: #4ade80; border: 1px solid rgba(74,222,128,.35); }
+    .badge.warn { background: rgba(217,119,6,.2); color: #fbbf24; border: 1px solid rgba(251,191,36,.35); }
+    .badge.off { background: rgba(220,38,38,.2); color: #f87171; border: 1px solid rgba(248,113,113,.35); }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .label { font-size: 12px; font-weight: 700; color: #cbd5e1; text-transform: uppercase; letter-spacing: .4px; }
+    .row { display: flex; gap: 8px; align-items: center; }
+    input[type="text"], input[type="password"] {
+      flex: 1;
+      min-width: 0;
+      background: #0f172a;
+      color: #fff;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 14px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      outline: none;
+    }
+    input:focus { border-color: var(--sky-light); }
+    button {
+      border: none;
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 13px;
+      font-weight: 700;
+      color: #fff;
+      cursor: pointer;
+      transition: transform .08s ease, opacity .15s ease;
+    }
+    button:active { transform: scale(.97); }
+    button:disabled { opacity: .55; cursor: not-allowed; }
+
+    .btn-dark { background: #334155; }
+    .btn-sky { background: var(--sky); }
+    .btn-green { background: var(--green); }
+    .btn-red { background: var(--red); }
+    .btn-amber { background: var(--amber); }
+
+    .picks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .pick {
+      background: #0f172a;
+      border: 1px solid var(--border);
+      color: #cbd5e1;
+      padding: 9px 6px;
+      font-size: 12px;
+    }
+    .pick.active {
+      background: var(--sky);
+      border-color: var(--sky-light);
+      color: #fff;
+    }
+
+    .big-btn {
+      width: 100%;
+      padding: 15px;
+      font-size: 16px;
+      border-radius: 12px;
+      letter-spacing: .3px;
+    }
+    .actions-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .actions-grid button { padding: 11px 6px; font-size: 12px; }
+
+    .status-bar {
+      background: #0b1220;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 12.5px;
+      color: var(--muted);
+      line-height: 1.4;
+      word-break: break-word;
+    }
+    .status-bar.ok { color: #4ade80; border-color: rgba(74,222,128,.35); }
+    .status-bar.err { color: #f87171; border-color: rgba(248,113,113,.35); }
+    .status-bar.warn { color: #fbbf24; border-color: rgba(251,191,36,.35); }
+    .hint { font-size: 11.5px; color: var(--muted); text-align: center; line-height: 1.45; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="header">
+      <div class="brand">⚡ Z8 SERVER MINI</div>
+      <div id="statusBadge" class="badge">● Đang kiểm tra...</div>
+    </div>
+
+    <!-- 1. Chọn máy chủ -->
+    <div class="card">
+      <div class="label">🌐 Địa chỉ Máy Chủ Backend</div>
+      <div class="row">
+        <input type="text" id="inputServerUrl" placeholder="https://z8-jv1z.onrender.com">
+        <button class="btn-dark" onclick="connectServer()">🔗 Kết nối</button>
+      </div>
+      <div class="picks">
+        <button id="pickCloud" class="pick" onclick="selectServer('cloud')">☁ Render Cloud</button>
+        <button id="pickLocal" class="pick" onclick="selectServer('local')">💻 Cục bộ</button>
+        <button id="pickLan" class="pick" onclick="selectServer('lan')">🌐 Mạng LAN</button>
+      </div>
+    </div>
+
+    <!-- 2. Telegram Bot Token & Mật khẩu Admin -->
+    <div class="card">
+      <div class="label">🔑 Telegram Bot Token</div>
+      <div class="row">
+        <input type="password" id="inputBotToken" placeholder="Nhập Bot Token...">
+        <button class="btn-dark" onclick="toggleTokenView()" title="Hiện/Ẩn">👁</button>
+      </div>
+      <div class="row">
+        <button class="btn-sky" style="flex:1" onclick="testToken()">⚡ Test Token</button>
+        <button class="btn-green" style="flex:1" onclick="saveToken()">💾 Lưu Token</button>
+      </div>
+      <div class="row" style="margin-top:2px;">
+        <input type="password" id="inputAdminPwd" placeholder="Mật khẩu Admin (mặc định 123456)">
+        <button class="btn-amber" onclick="loginAdmin()">🔓 Xác thực</button>
+      </div>
+    </div>
+
+    <!-- 3. Bật / Tắt Bot & Tác vụ nhanh -->
+    <div class="card">
+      <div class="label">🎛 Điều khiển nhanh</div>
+      <button id="btnToggleBot" class="big-btn btn-green" onclick="toggleBot()">▶ BẬT BOT</button>
+      <div class="actions-grid">
+        <button class="btn-sky" onclick="backupTelegram()">☁️ Backup TG</button>
+        <button class="btn-dark" onclick="cleanupHistory()">🗑 Dọn lịch sử</button>
+        <button class="btn-dark" onclick="refreshAll()">🔄 Làm mới</button>
+      </div>
+    </div>
+
+    <div id="statusLog" class="status-bar">Sẵn sàng kết nối máy chủ Z8...</div>
+    <div class="hint">
+      iPhone: Mở Safari → Chia sẻ → <b>Thêm vào Màn hình chính</b>.<br>
+      Android: Mở Chrome → ⋮ → <b>Cài đặt ứng dụng</b>.
+    </div>
+  </div>
+
+  <script>
+    const CLOUD_URL = 'https://z8-jv1z.onrender.com';
+    const LOCAL_URL = 'http://127.0.0.1:5005';
+
+    let currentUrl = localStorage.getItem('z8_mini_url') || (location.origin.startsWith('http') ? location.origin : CLOUD_URL);
+    let adminPwd = localStorage.getItem('z8_mini_pwd') || '123456';
+    let authToken = localStorage.getItem('z8_mini_token') || '';
+    let isBotRunning = false;
+    let isOnline = false;
+
+    document.getElementById('inputServerUrl').value = currentUrl;
+    document.getElementById('inputAdminPwd').value = adminPwd;
+
+    function setLog(msg, cls = '') {
+      const el = document.getElementById('statusLog');
+      el.textContent = msg;
+      el.className = 'status-bar ' + cls;
+    }
+
+    function updatePickButtons() {
+      const u = (currentUrl || '').toLowerCase();
+      const isCloud = u.includes('onrender.com') || u.startsWith('https://');
+      const isLocal = u.includes('127.0.0.1') || u.includes('localhost');
+      document.getElementById('pickCloud').classList.toggle('active', isCloud);
+      document.getElementById('pickLocal').classList.toggle('active', isLocal);
+      document.getElementById('pickLan').classList.toggle('active', !isCloud && !isLocal);
+    }
+
+    function selectServer(mode) {
+      if (mode === 'cloud') {
+        currentUrl = CLOUD_URL;
+      } else if (mode === 'local') {
+        currentUrl = LOCAL_URL;
+      } else {
+        const lastLan = localStorage.getItem('z8_mini_lan_url') || 'http://192.168.1.100:5005';
+        const ip = prompt('Nhập địa chỉ IP Mạng LAN (VD: http://192.168.1.35:5005):', lastLan);
+        if (!ip) return;
+        currentUrl = ip.trim().replace(/\/+$/, '');
+        localStorage.setItem('z8_mini_lan_url', currentUrl);
+      }
+      document.getElementById('inputServerUrl').value = currentUrl;
+      localStorage.setItem('z8_mini_url', currentUrl);
+      authToken = '';
+      updatePickButtons();
+      refreshAll();
+    }
+
+    function connectServer() {
+      currentUrl = (document.getElementById('inputServerUrl').value || '').trim().replace(/\/+$/, '');
+      if (!currentUrl) return;
+      localStorage.setItem('z8_mini_url', currentUrl);
+      authToken = '';
+      updatePickButtons();
+      refreshAll();
+    }
+
+    async function apiFetch(endpoint, opts = {}) {
+      const headers = { 'Content-Type': 'application/json', ...(opts.headers || {}) };
+      if (authToken) headers['Authorization'] = 'Bearer ' + authToken;
+      if (adminPwd) headers['X-Admin-Password'] = adminPwd;
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), opts.timeout || 10000);
+      try {
+        const res = await fetch(currentUrl + endpoint, { ...opts, headers, signal: ctrl.signal });
+        clearTimeout(timer);
+        const data = await res.json().catch(() => ({}));
+        return { ok: res.ok, status: res.status, data };
+      } catch (e) {
+        clearTimeout(timer);
+        return { ok: false, status: 0, data: { error: e.message } };
+      }
+    }
+
+    async function loginAdmin(silent = false) {
+      adminPwd = (document.getElementById('inputAdminPwd').value || '').trim();
+      localStorage.setItem('z8_mini_pwd', adminPwd);
+      const r = await apiFetch('/api/bot/login', {
+        method: 'POST',
+        body: JSON.stringify({ password: adminPwd })
+      });
+      if (r.ok && r.data && r.data.token) {
+        authToken = r.data.token;
+        localStorage.setItem('z8_mini_token', authToken);
+        if (!silent) setLog('✓ Xác thực Admin thành công!', 'ok');
+        return true;
+      }
+      if (!silent) setLog('✕ Sai mật khẩu Admin hoặc không kết nối được server.', 'err');
+      return false;
+    }
+
+    function updateStatusUI() {
+      const badge = document.getElementById('statusBadge');
+      const btn = document.getElementById('btnToggleBot');
+      if (!isOnline) {
+        badge.textContent = '🔴 Mất kết nối';
+        badge.className = 'badge off';
+        btn.textContent = '🔄 KẾT NỐI LẠI';
+        btn.className = 'big-btn btn-sky';
+      } else if (isBotRunning) {
+        badge.textContent = '🟢 BOT ĐANG BẬT';
+        badge.className = 'badge on';
+        btn.textContent = '■ TẮT BOT';
+        btn.className = 'big-btn btn-red';
+      } else {
+        badge.textContent = '🟡 BOT ĐANG DỪNG';
+        badge.className = 'badge warn';
+        btn.textContent = '▶ BẬT BOT';
+        btn.className = 'big-btn btn-green';
+      }
+    }
+
+    async function refreshAll() {
+      setLog('⏳ Đang kết nối ' + currentUrl + ' ...', 'warn');
+      const st = await apiFetch('/api/bot/status', { method: 'GET', timeout: 7000 });
+      if (st.ok && (st.data.running !== undefined || st.data.is_running !== undefined)) {
+        isOnline = true;
+        isBotRunning = !!(st.data.running || st.data.is_running);
+        await loginAdmin(true);
+        const cfg = await apiFetch('/api/bot/config', { method: 'GET', timeout: 7000 });
+        if (cfg.ok && cfg.data && cfg.data.bot_token !== undefined) {
+          document.getElementById('inputBotToken').value = cfg.data.bot_token || '';
+        }
+        const ips = Array.isArray(st.data.local_ips) && st.data.local_ips.length ? ' • LAN: ' + st.data.local_ips[0] : '';
+        setLog('✓ Đã kết nối ' + currentUrl + ips, 'ok');
+      } else {
+        isOnline = false;
+        isBotRunning = false;
+        setLog('✕ Không kết nối được ' + currentUrl, 'err');
+      }
+      updateStatusUI();
+    }
+
+    function toggleTokenView() {
+      const el = document.getElementById('inputBotToken');
+      el.type = el.type === 'password' ? 'text' : 'password';
+    }
+
+    async function testToken() {
+      const tk = (document.getElementById('inputBotToken').value || '').trim();
+      if (!tk) return setLog('⚠ Vui lòng nhập Bot Token trước!', 'warn');
+      setLog('⏳ Đang kiểm tra Token với Telegram...', 'warn');
+      try {
+        const res = await fetch('https://api.telegram.org/bot' + tk + '/getMe');
+        const data = await res.json();
+        if (data && data.ok) {
+          setLog('✓ Token hợp lệ! Bot: @' + (data.result?.username || 'unknown'), 'ok');
+        } else {
+          setLog('✕ Token không hợp lệ: ' + (data?.description || ''), 'err');
+        }
+      } catch (e) {
+        setLog('✕ Lỗi kiểm tra Token: ' + e.message, 'err');
+      }
+    }
+
+    async function saveToken() {
+      const tk = (document.getElementById('inputBotToken').value || '').trim();
+      if (!tk) return setLog('⚠ Vui lòng nhập Bot Token trước!', 'warn');
+      setLog('⏳ Đang lưu Token lên server...', 'warn');
+      await loginAdmin(true);
+      const r = await apiFetch('/api/bot/config', {
+        method: 'POST',
+        body: JSON.stringify({ bot_token: tk })
+      });
+      if (r.ok && r.data.success) setLog('✓ Đã lưu Bot Token thành công!', 'ok');
+      else setLog('✕ Lỗi lưu Token: ' + (r.data?.error || 'HTTP ' + r.status), 'err');
+    }
+
+    async function toggleBot() {
+      if (!isOnline) return refreshAll();
+      const ep = isBotRunning ? '/api/bot/stop' : '/api/bot/start';
+      setLog(isBotRunning ? '⏳ Đang tắt Bot...' : '⏳ Đang bật Bot...', 'warn');
+      await loginAdmin(true);
+      const r = await apiFetch(ep, { method: 'POST', body: '{}' });
+      if (r.ok) {
+        isBotRunning = !isBotRunning;
+        updateStatusUI();
+        setLog(isBotRunning ? '✓ Đã BẬT Bot thành công!' : '✓ Đã TẮT Bot!', 'ok');
+      } else {
+        setLog('✕ Thao tác thất bại: ' + (r.data?.error || 'HTTP ' + r.status), 'err');
+      }
+    }
+
+    async function backupTelegram() {
+      setLog('⏳ Đang tạo file backup & gửi Telegram...', 'warn');
+      await loginAdmin(true);
+      const r = await apiFetch('/api/bot/backup_telegram', { method: 'POST', body: '{}' });
+      if (r.ok && r.data.success) setLog('✓ ' + (r.data.message || 'Đã gửi backup Telegram!'), 'ok');
+      else setLog('✕ Lỗi backup: ' + (r.data?.message || r.data?.error || 'Thất bại'), 'err');
+    }
+
+    async function cleanupHistory() {
+      setLog('⏳ Đang dọn lịch sử tin cược & khung chat cũ...', 'warn');
+      await loginAdmin(true);
+      const r = await apiFetch('/api/bot/cleanup_history', { method: 'POST', body: '{}' });
+      if (r.ok && r.data.success) setLog('✓ ' + (r.data.message || 'Đã dọn sạch!'), 'ok');
+      else setLog('✕ Lỗi dọn lịch sử: ' + (r.data?.error || 'Thất bại'), 'err');
+    }
+
+    if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    }
+
+    updatePickButtons();
+    refreshAll();
+    setInterval(() => {
+      if (!document.hidden && isOnline) {
+        apiFetch('/api/bot/status', { method: 'GET', timeout: 4000 }).then(st => {
+          if (st.ok) {
+            isOnline = true;
+            isBotRunning = !!(st.data.running || st.data.is_running);
+          } else {
+            isOnline = false;
+          }
+          updateStatusUI();
+        });
+      }
+    }, 5000);
+  </script>
+</body>
+</html>
