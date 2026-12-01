@@ -8063,6 +8063,27 @@ function resetTable() {
                 <p class="text-[10px] text-slate-500 mt-0.5">Phân cách bằng dấu phẩy. Nhập <b>*</b> để nhận cược từ bất kỳ ai.</p>
               </div>
 
+              <!-- Cổ đông (Ăn chia phần giữ lại) -->
+              <div class="p-2.5 rounded-xs border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/50 dark:bg-emerald-900/15 space-y-2">
+                <div class="flex items-center justify-between gap-2 flex-wrap">
+                  <label class="font-bold text-emerald-800 dark:text-emerald-300 text-xs flex items-center gap-1.5">
+                    <i class="fa-solid fa-handshake text-emerald-600"></i> Cổ đông (Ăn chia phần giữ lại):
+                  </label>
+                  <div class="flex items-center gap-1.5">
+                    <span id="tgShareholdersSummaryBadge" class="text-[10px] font-bold px-2 py-0.5 rounded-xs bg-emerald-100 dark:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700">
+                      Cổ đông: 0% | Chủ bảng: 100%
+                    </span>
+                    <button type="button" onclick="addTgShareholderRow()" class="px-2 py-0.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xs font-bold text-[11px] flex items-center gap-1 cursor-pointer shadow-2xs">
+                      <i class="fa-solid fa-plus"></i> Thêm cổ đông
+                    </button>
+                  </div>
+                </div>
+                <div id="tgShareholdersList" class="space-y-1.5"></div>
+                <p class="text-[10px] text-slate-600 dark:text-slate-400">
+                  Sau mỗi tin, bot tự gửi các số giữ lại cho Cổ đông. Cuối giờ tự chốt tiền thắng/thua phần giữ lại theo tỷ lệ % từng người.
+                </p>
+              </div>
+
               <!-- Nút Lưu Cấu Hình Cột 1 -->
               <div class="flex justify-end pt-1">
                 <button type="button" onclick="saveTgBotConfig()" class="px-3.5 py-1.5 bg-sky-700 hover:bg-sky-600 text-white rounded-xs font-bold text-xs border border-sky-800 flex items-center gap-1.5 cursor-pointer shadow-xs">
@@ -8279,6 +8300,33 @@ function resetTable() {
                       <input type="radio" name="tgNumberLimitScope" id="tgRadioNumberLimitClient" class="text-orange-600 focus:ring-orange-500">
                       <span>Giới hạn <b>từng khách</b></span>
                     </label>
+                  </div>
+                  <!-- Giới hạn chung theo thể loại (tiền tối đa / 1 con số) -->
+                  <div class="pt-1 pb-0.5">
+                    <div class="text-[11px] font-bold text-orange-800 dark:text-orange-300 mb-1">
+                      Mức trần chung mỗi 1 con số (để <b>0</b> = không giới hạn):
+                    </div>
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                      <div class="flex flex-col bg-white dark:bg-dark-900 border border-orange-200 dark:border-orange-800/60 rounded-xs px-2 py-1">
+                        <label for="tgInputLimitDefaultDe" class="text-[10px] font-bold text-slate-600 dark:text-slate-300">Đề (k / 1 con)</label>
+                        <input type="number" min="0" step="1" id="tgInputLimitDefaultDe" placeholder="0" class="w-full text-xs font-bold text-orange-700 dark:text-orange-300 bg-transparent outline-none">
+                      </div>
+                      <div class="flex flex-col bg-white dark:bg-dark-900 border border-orange-200 dark:border-orange-800/60 rounded-xs px-2 py-1">
+                        <label for="tgInputLimitDefaultLo" class="text-[10px] font-bold text-slate-600 dark:text-slate-300">Lô (điểm / 1 con)</label>
+                        <input type="number" min="0" step="1" id="tgInputLimitDefaultLo" placeholder="0" class="w-full text-xs font-bold text-orange-700 dark:text-orange-300 bg-transparent outline-none">
+                      </div>
+                      <div class="flex flex-col bg-white dark:bg-dark-900 border border-orange-200 dark:border-orange-800/60 rounded-xs px-2 py-1">
+                        <label for="tgInputLimitDefault3c" class="text-[10px] font-bold text-slate-600 dark:text-slate-300">3C (k / 1 con)</label>
+                        <input type="number" min="0" step="1" id="tgInputLimitDefault3c" placeholder="0" class="w-full text-xs font-bold text-orange-700 dark:text-orange-300 bg-transparent outline-none">
+                      </div>
+                      <div class="flex flex-col bg-white dark:bg-dark-900 border border-orange-200 dark:border-orange-800/60 rounded-xs px-2 py-1">
+                        <label for="tgInputLimitDefaultXien" class="text-[10px] font-bold text-slate-600 dark:text-slate-300">Xiên (k / 1 cặp)</label>
+                        <input type="number" min="0" step="1" id="tgInputLimitDefaultXien" placeholder="0" class="w-full text-xs font-bold text-orange-700 dark:text-orange-300 bg-transparent outline-none">
+                      </div>
+                    </div>
+                  </div>
+                  <div class="text-[11px] font-bold text-slate-600 dark:text-slate-300 pt-0.5">
+                    Hoặc giới hạn riêng cho từng con số cụ thể (ưu tiên đè lên mức chung):
                   </div>
                   <textarea id="tgInputNumberLimitRules" rows="5" class="w-full text-xs font-mono p-1 rounded-xs border border-orange-300 dark:border-orange-700 bg-white dark:bg-dark-900 text-slate-800 dark:text-slate-200 outline-none" placeholder="Nhập như tin cược bình thường, mỗi dòng 1 luật:&#10;de 36.63x100&#10;lo 12x50&#10;3c 123x20&#10;xien 12-34x50&#10;de kepx200"></textarea>
                   <p class="text-[10px] text-slate-500 leading-tight">
@@ -8543,6 +8591,15 @@ function resetTable() {
           const timeoutMs = (options && options.timeout) || 6000;
           const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
           const fetchOpts = { ...options, signal: options.signal || controller.signal };
+          fetchOpts.headers = { ...(fetchOpts.headers || {}) };
+          const savedToken = localStorage.getItem('tg_bot_admin_token') || '';
+          const savedPwd = localStorage.getItem('tg_admin_password_cache') || '';
+          if (savedToken && !fetchOpts.headers['Authorization']) {
+            fetchOpts.headers['Authorization'] = 'Bearer ' + savedToken;
+          }
+          if (savedPwd && !fetchOpts.headers['X-Admin-Password']) {
+            fetchOpts.headers['X-Admin-Password'] = savedPwd;
+          }
           const res = await fetch(url, fetchOpts);
           clearTimeout(timeoutId);
 
@@ -8701,7 +8758,12 @@ function resetTable() {
           timeout: 4000
         });
         const data = await res.json();
-        if (data && data.success) isVerified = true;
+        if (data && data.success) {
+          isVerified = true;
+          if (data.token) {
+            localStorage.setItem('tg_bot_admin_token', data.token);
+          }
+        }
       } catch (_) {}
 
       // 2. Dự phòng: Mật khẩu chuẩn "1986" của hệ thống hoặc cache
@@ -9289,6 +9351,7 @@ function resetTable() {
         if (cfg.bot_token) document.getElementById('tgInputBotToken').value = cfg.bot_token;
         if (cfg.owner_chat_id && document.getElementById('tgInputOwnerChatId')) document.getElementById('tgInputOwnerChatId').value = cfg.owner_chat_id;
         if (cfg.allowed_senders) document.getElementById('tgInputAllowedSenders').value = cfg.allowed_senders.join(", ");
+        if (typeof renderTgShareholders === 'function') renderTgShareholders(cfg.shareholders || []);
         if (cfg.target_recipient) document.getElementById('tgInputTargetRecipient').value = cfg.target_recipient;
 
         if (cfg.mode === "batch") {
@@ -9319,6 +9382,11 @@ function resetTable() {
         if (document.getElementById('tgInputNumberLimitRules')) {
           document.getElementById('tgInputNumberLimitRules').value = cfg.number_limit_rules || '';
         }
+        const nlDef = cfg.number_limit_defaults || {};
+        if (document.getElementById('tgInputLimitDefaultDe')) document.getElementById('tgInputLimitDefaultDe').value = nlDef.de || 0;
+        if (document.getElementById('tgInputLimitDefaultLo')) document.getElementById('tgInputLimitDefaultLo').value = nlDef.lo || 0;
+        if (document.getElementById('tgInputLimitDefault3c')) document.getElementById('tgInputLimitDefault3c').value = nlDef.bacang || 0;
+        if (document.getElementById('tgInputLimitDefaultXien')) document.getElementById('tgInputLimitDefaultXien').value = nlDef.xien || 0;
         if (document.getElementById('tgCheckBetFilter')) {
           document.getElementById('tgCheckBetFilter').checked = !!cfg.bet_filter_enabled;
         }
@@ -10899,9 +10967,101 @@ function resetTable() {
     }
     window.triggerManualCleanupHistory = triggerManualCleanupHistory;
 
+    function updateTgShareholdersSummary() {
+      const badge = document.getElementById('tgShareholdersSummaryBadge');
+      if (!badge) return;
+      const list = collectTgShareholders();
+      const total = Math.round(list.reduce((s, x) => s + (parseFloat(x.percent) || 0), 0) * 100) / 100;
+      const ownerRem = Math.round(Math.max(0, 100 - total) * 100) / 100;
+      if (total > 100) {
+        badge.textContent = `⚠️ Tổng cổ đông: ${total}% (Vượt 100%!)`;
+        badge.className = "text-[10px] font-bold px-2 py-0.5 rounded-xs bg-red-100 dark:bg-red-900/50 text-red-700 dark:text-red-300 border border-red-300 dark:border-red-700";
+      } else {
+        badge.textContent = `Cổ đông: ${total}% | Chủ bảng: ${ownerRem}%`;
+        badge.className = "text-[10px] font-bold px-2 py-0.5 rounded-xs bg-emerald-100 dark:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700";
+      }
+    }
+    window.updateTgShareholdersSummary = updateTgShareholdersSummary;
+
+    function addTgShareholderRow(item) {
+      const container = document.getElementById('tgShareholdersList');
+      if (!container) return;
+      const emptyNote = container.querySelector('.tg-sh-empty');
+      if (emptyNote) emptyNote.remove();
+
+      const cid = (item && item.chat_id) ? String(item.chat_id) : '';
+      const name = (item && item.name) ? String(item.name) : '';
+      const pct = (item && item.percent !== undefined && item.percent !== null && item.percent !== '') ? item.percent : '';
+
+      const row = document.createElement('div');
+      row.className = 'tg-shareholder-row flex items-center gap-1.5';
+      row.innerHTML = `
+        <input type="text" class="tg-sh-chatid flex-1 min-w-0 border border-slate-300 dark:border-slate-600 rounded-xs px-2 py-1 text-xs bg-white dark:bg-dark-900 font-mono" placeholder="Chat ID / @username" value="${cid.replace(/"/g, '&quot;')}">
+        <input type="text" class="tg-sh-name w-28 sm:w-32 border border-slate-300 dark:border-slate-600 rounded-xs px-2 py-1 text-xs bg-white dark:bg-dark-900" placeholder="Tên (tuỳ chọn)" value="${name.replace(/"/g, '&quot;')}">
+        <div class="flex items-center border border-slate-300 dark:border-slate-600 rounded-xs bg-white dark:bg-dark-900 overflow-hidden shrink-0">
+          <input type="number" min="0" max="100" step="0.5" class="tg-sh-percent w-14 px-1.5 py-1 text-xs font-bold text-right bg-transparent focus:outline-none" placeholder="%" value="${pct}" oninput="updateTgShareholdersSummary()">
+          <span class="px-1.5 py-1 text-[11px] font-bold text-slate-500 bg-slate-100 dark:bg-dark-800 border-l border-slate-200 dark:border-slate-700">%</span>
+        </div>
+        <button type="button" onclick="removeTgShareholderRow(this)" class="px-2 py-1 bg-rose-50 hover:bg-rose-100 dark:bg-rose-900/30 dark:hover:bg-rose-900/50 text-rose-600 dark:text-rose-400 rounded-xs border border-rose-200 dark:border-rose-800 text-xs cursor-pointer shrink-0" title="Xóa cổ đông">
+          <i class="fa-solid fa-trash-can"></i>
+        </button>
+      `;
+      container.appendChild(row);
+      updateTgShareholdersSummary();
+    }
+    window.addTgShareholderRow = addTgShareholderRow;
+
+    function removeTgShareholderRow(btn) {
+      const row = btn && btn.closest('.tg-shareholder-row');
+      if (row) row.remove();
+      const container = document.getElementById('tgShareholdersList');
+      if (container && container.querySelectorAll('.tg-shareholder-row').length === 0) {
+        container.innerHTML = `<div class="tg-sh-empty text-[11px] text-slate-400 italic py-0.5">Chưa có cổ đông nào. Bấm "+ Thêm cổ đông" để thiết lập tỷ lệ ăn chia.</div>`;
+      }
+      updateTgShareholdersSummary();
+    }
+    window.removeTgShareholderRow = removeTgShareholderRow;
+
+    function renderTgShareholders(list) {
+      const container = document.getElementById('tgShareholdersList');
+      if (!container) return;
+      container.innerHTML = '';
+      if (!Array.isArray(list) || list.length === 0) {
+        container.innerHTML = `<div class="tg-sh-empty text-[11px] text-slate-400 italic py-0.5">Chưa có cổ đông nào. Bấm "+ Thêm cổ đông" để thiết lập tỷ lệ ăn chia.</div>`;
+        updateTgShareholdersSummary();
+        return;
+      }
+      list.forEach(item => addTgShareholderRow(item));
+      updateTgShareholdersSummary();
+    }
+    window.renderTgShareholders = renderTgShareholders;
+
+    function collectTgShareholders() {
+      const container = document.getElementById('tgShareholdersList');
+      if (!container) return [];
+      const rows = container.querySelectorAll('.tg-shareholder-row');
+      const result = [];
+      rows.forEach(row => {
+        const chat_id = (row.querySelector('.tg-sh-chatid')?.value || '').trim();
+        const name = (row.querySelector('.tg-sh-name')?.value || '').trim();
+        const percent = parseFloat(row.querySelector('.tg-sh-percent')?.value || '0') || 0;
+        if (chat_id && percent > 0) {
+          result.push({ chat_id, name, percent: Math.min(100, Math.max(0, percent)) });
+        }
+      });
+      return result;
+    }
+    window.collectTgShareholders = collectTgShareholders;
+
     async function saveTgBotConfig() {
       const allowedRaw = document.getElementById('tgInputAllowedSenders').value;
       const allowedList = allowedRaw.split(',').map(s => s.trim()).filter(Boolean);
+      const shareholdersList = collectTgShareholders();
+      const totalShPct = shareholdersList.reduce((s, x) => s + (parseFloat(x.percent) || 0), 0);
+      if (totalShPct > 100.001) {
+        alert(`Tổng tỷ lệ % của các Cổ đông đang là ${totalShPct}% (vượt quá 100%). Vui lòng điều chỉnh lại!`);
+        return;
+      }
       const cleanupHours = parseFloat(document.getElementById('tgInputCleanupHours').value) || 24;
       const retentionHours = parseFloat(document.getElementById('tgInputRetentionHours')?.value ?? document.getElementById('tgInboxRetentionHours')?.value ?? document.getElementById('tgInputRetentionDays')?.value) || 0;
 
@@ -10909,6 +11069,7 @@ function resetTable() {
         bot_token: document.getElementById('tgInputBotToken').value.trim(),
         owner_chat_id: document.getElementById('tgInputOwnerChatId')?.value?.trim() || "",
         allowed_senders: allowedList,
+        shareholders: shareholdersList,
         target_recipient: document.getElementById('tgInputTargetRecipient').value.trim(),
         mode: document.getElementById('tgModeBatch').checked ? "batch" : "instant",
         auto_reply_client: document.getElementById('tgCheckAutoReply').checked,
@@ -10922,6 +11083,12 @@ function resetTable() {
         number_limit_global: !document.getElementById('tgRadioNumberLimitClient')?.checked,
         number_limit_client: !!document.getElementById('tgRadioNumberLimitClient')?.checked,
         number_limit_rules: document.getElementById('tgInputNumberLimitRules')?.value || '',
+        number_limit_defaults: {
+          de: parseFloat(document.getElementById('tgInputLimitDefaultDe')?.value) || 0,
+          lo: parseFloat(document.getElementById('tgInputLimitDefaultLo')?.value) || 0,
+          bacang: parseFloat(document.getElementById('tgInputLimitDefault3c')?.value) || 0,
+          xien: parseFloat(document.getElementById('tgInputLimitDefaultXien')?.value) || 0
+        },
         bet_filter_enabled: document.getElementById('tgCheckBetFilter')?.checked || false,
         bet_filter_keywords: document.getElementById('tgInputBetFilterKeywords')?.value?.trim() || '',
         cancel_detail_client: document.getElementById('tgCheckCancelDetailClient')?.checked || false,
