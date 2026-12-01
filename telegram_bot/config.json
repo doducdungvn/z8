@@ -1,5 +1,5 @@
 {
-  "bot_token": "",
+  "bot_token": "8936175757:AAE-kwAitGfoskr4uGmXNppFw900szGEzFY",
   "allowed_senders": [
     "@congty987",
     "@Zeng86"
@@ -27,9 +27,9 @@
   },
   "price_config": {
     "thau": {
-      "rateDeComm": 88,
+      "rateDeComm": 82,
       "rateDePayout": 80,
-      "rateLoCost": 2190,
+      "rateLoCost": 2165,
       "rateLoPayout": 80,
       "rateXienComm": 65,
       "rateXien2Payout": 11,
@@ -40,9 +40,9 @@
       "rate3CApMa": 5
     },
     "chuyen": {
-      "rateDeComm": 88,
+      "rateDeComm": 82,
       "rateDePayout": 80,
-      "rateLoCost": 2190,
+      "rateLoCost": 2165,
       "rateLoPayout": 80,
       "rateXienComm": 65,
       "rateXien2Payout": 11,
@@ -65,17 +65,29 @@
   "forward_client_to_owner": true,
   "bet_filter_enabled": true,
   "bet_filter_keywords": "",
-  "bot_mode": "auto",
+  "bot_mode": "manual",
   "history_retention_hours": 36.0,
   "history_retention_days": 1.5,
   "cutoff_config": {
-    "de_enabled": true,
+    "de_enabled": false,
     "de_hour": 18,
     "de_minute": 25,
-    "lo_enabled": true,
+    "lo_enabled": false,
     "lo_hour": 18,
     "lo_minute": 10,
     "admin_bypass": false
   },
-  "auto_fetch_kqxs_daily": true
+  "auto_fetch_kqxs_daily": true,
+  "number_limit_enabled": true,
+  "number_limit_global": false,
+  "number_limit_client": true,
+  "number_limit_rules": "de tong 7x50",
+  "number_limit_scope": "client",
+  "shareholders": [],
+  "number_limit_defaults": {
+    "de": 0,
+    "lo": 0,
+    "bacang": 0,
+    "xien": 0
+  }
 }

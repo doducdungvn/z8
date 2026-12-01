@@ -2,12 +2,31 @@
   "7715286942": {
     "chat_id": "7715286942",
     "name": "Thau",
-    "username": "chuthau",
+    "username": "lalalew",
     "role": "contractor",
     "role_label": "🛸 Chủ Thầu",
-    "last_updated": "23:03:51 23/09",
-    "last_ts": 1791385676.5502298,
-    "messages": []
+    "last_updated": "23:13:06 13/11",
+    "last_ts": 1794586386.693418,
+    "messages": [
+      {
+        "id": "1794586235071_1",
+        "direction": "in",
+        "sender_name": "Lala",
+        "text": "Ok",
+        "timestamp": "23:10:35 13/11",
+        "ts": 1794586235.0716715,
+        "tag": "incoming"
+      },
+      {
+        "id": "1794586386693_2",
+        "direction": "out",
+        "sender_name": "🤖 Bot",
+        "text": "Đề 89x35, 36x85",
+        "timestamp": "23:13:06 13/11",
+        "ts": 1794586386.6934383,
+        "tag": "transfer"
+      }
+    ]
   },
   "1023927138": {
     "chat_id": "1023927138",
@@ -15,8 +34,8 @@
     "username": "Zeng86",
     "role": "owner",
     "role_label": "👑 Chủ Bot",
-    "last_updated": "23:07:56 07/10",
-    "last_ts": 1791387476.5502603,
+    "last_updated": "23:16:21 13/11",
+    "last_ts": 1794586581.3888788,
     "messages": [
       {
         "id": "sync_in_1023927138_0",
@@ -53,6 +72,105 @@
         "timestamp": "23:37:22 23/09",
         "ts": 1791388978.5502725,
         "tag": "reply"
+      },
+      {
+        "id": "1794582707493_5",
+        "direction": "out",
+        "sender_name": "🤖 Bot",
+        "text": "🏆 BÁO CÁO TỔNG KẾT NGÀY - 13/11/2026\n━━━━━━━━━━━━━━━━━━\n📋 BẢNG THẦU (Nhận khách):\nngày 13/11:\nKhách bù: 0\n\n🛸 BẢNG CHUYỂN (Thầu trên):\nngày 13/11:\nNộp: 0\n\n🛡️ BẢNG GIỮ LẠI (Thực thu):\nngày 13/11:\nLời: 0\n━━━━━━━━━━━━━━━━━━\n👑 Đề: 51 | 3C: 451\n👥 Đã gửi bảng chốt tiền tới: 0 khách cược.",
+        "timestamp": "22:11:47 13/11",
+        "ts": 1794582707.493122,
+        "tag": "daily_report"
+      },
+      {
+        "id": "1794582903039_6",
+        "direction": "in",
+        "sender_name": "Zeng",
+        "text": "De tổng 7x100",
+        "timestamp": "22:15:03 13/11",
+        "ts": 1794582903.039683,
+        "tag": "incoming"
+      },
+      {
+        "id": "1794582904091_7",
+        "direction": "out",
+        "sender_name": "🤖 Bot",
+        "text": "Hết giờ",
+        "timestamp": "22:15:04 13/11",
+        "ts": 1794582904.091891,
+        "tag": "cutoff_reject"
+      },
+      {
+        "id": "1794582905093_8",
+        "direction": "out",
+        "sender_name": "🤖 Bot",
+        "text": "⛔ [HẾT GIỜ] Khách (@Zeng86): De tổng 7x100 -> Bot báo: Hết giờ",
+        "timestamp": "22:15:05 13/11",
+        "ts": 1794582905.0934553,
+        "tag": "owner_alert"
+      },
+      {
+        "id": "1794583554788_9",
+        "direction": "out",
+        "sender_name": "🤖 Bot",
+        "text": "🏆 BÁO CÁO TỔNG KẾT NGÀY - 13/11/2026\n━━━━━━━━━━━━━━━━━━\n📋 BẢNG THẦU (Nhận khách):\nngày 13/11:\nKhách bù: 0\n\n🛸 BẢNG CHUYỂN (Thầu trên):\nngày 13/11:\nNộp: 0\n\n🛡️ BẢNG GIỮ LẠI (Thực thu):\nngày 13/11:\nLời: 0\n━━━━━━━━━━━━━━━━━━\n👑 Đề: 51 | 3C: 451\n👥 Đã gửi bảng chốt tiền tới: 0 khách cược.",
+        "timestamp": "22:25:54 13/11",
+        "ts": 1794583554.788569,
+        "tag": "daily_report"
+      },
+      {
+        "id": "1794584778015_10",
+        "direction": "out",
+        "sender_name": "🤖 Bot",
+        "text": "🏆 BÁO CÁO TỔNG KẾT NGÀY - 13/11/2026\n━━━━━━━━━━━━━━━━━━\n📋 BẢNG THẦU (Nhận khách):\nngày 13/11:\nKhách bù: 0\n\n🛸 BẢNG CHUYỂN (Thầu trên):\nngày 13/11:\nNộp: 0\n\n🛡️ BẢNG GIỮ LẠI (Thực thu):\nngày 13/11:\nLời: 0\n━━━━━━━━━━━━━━━━━━\n👑 Đề: 51 | 3C: 451\n👥 Đã gửi bảng chốt tiền tới: 0 khách cược.",
+        "timestamp": "22:46:18 13/11",
+        "ts": 1794584778.0151906,
+        "tag": "daily_report"
+      },
+      {
+        "id": "1794585432472_11",
+        "direction": "out",
+        "sender_name": "🤖 Bot",
+        "text": "🏆 BÁO CÁO TỔNG KẾT NGÀY - 13/11/2026\n━━━━━━━━━━━━━━━━━━\n📋 BẢNG THẦU (Nhận khách):\nngày 13/11:\nKhách bù: 0\n\n🛸 BẢNG CHUYỂN (Thầu trên):\nngày 13/11:\nNộp: 0\n\n🛡️ BẢNG GIỮ LẠI (Thực thu):\nngày 13/11:\nLời: 0\n━━━━━━━━━━━━━━━━━━\n👑 Đề: 51 | 3C: 451\n👥 Đã gửi bảng chốt tiền tới: 0 khách cược.",
+        "timestamp": "22:57:12 13/11",
+        "ts": 1794585432.4729903,
+        "tag": "daily_report"
+      },
+      {
+        "id": "1794586236163_12",
+        "direction": "out",
+        "sender_name": "🤖 Bot",
+        "text": "📩 Chủ thầu (@lalalew): Ok",
+        "timestamp": "23:10:36 13/11",
+        "ts": 1794586236.163118,
+        "tag": "outgoing"
+      },
+      {
+        "id": "1794586374690_13",
+        "direction": "in",
+        "sender_name": "Zeng",
+        "text": "De 36.89x100",
+        "timestamp": "23:12:54 13/11",
+        "ts": 1794586374.6905553,
+        "tag": "incoming"
+      },
+      {
+        "id": "1794586375663_14",
+        "direction": "out",
+        "sender_name": "🤖 Bot",
+        "text": "📩 Khách (@Zeng86) (tin #1): De 36.89x100",
+        "timestamp": "23:12:55 13/11",
+        "ts": 1794586375.6636965,
+        "tag": "owner_alert"
+      },
+      {
+        "id": "1794586581388_15",
+        "direction": "out",
+        "sender_name": "🤖 Bot",
+        "text": "Chủ thầu chưa Ok lại",
+        "timestamp": "23:16:21 13/11",
+        "ts": 1794586581.388899,
+        "tag": "owner_alert"
       }
     ]
   },

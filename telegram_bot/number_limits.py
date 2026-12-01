@@ -153,21 +153,32 @@ def _fmt_amt(v: float) -> str:
 
 
 def split_by_number_limits(parsed: dict, rules: dict, glob: dict, cli: dict,
-                           use_global: bool = True, use_client: bool = True):
-    """Tách tin cược thành (accepted, rejected) theo hạn mức từng con số.
+                           use_global: bool = True, use_client: bool = True,
+                           category_limits: dict = None):
+    """Tách tin cược thành (accepted, rejected) theo hạn mức từng con số
+    và/hoặc hạn mức chung theo thể loại (category_limits: {'de': 100, 'lo': 50, 'bacang': 20, 'xien': 50}).
 
     glob / cli: tổng tiền ĐÃ có sẵn: {'de': {num: amt}, 'lo': {...}, 'bacang': {...}, 'xien': {key: amt}}
     Phần vượt hạn mức nằm trong `rejected` (trả lại khách).
+    Nếu 1 con số có luật riêng trong `rules`, ưu tiên dùng luật riêng; ngược lại áp mức chung `category_limits[cat]`.
     """
     accepted = {c: [] for c in _CATS_SIMPLE + _CATS_XIEN}
     rejected = {c: [] for c in _CATS_SIMPLE + _CATS_XIEN}
     accepted["invalid_items"] = list(parsed.get("invalid_items", []))
     run_g, run_c = {}, {}
+    cat_lims = category_limits or {}
 
     def room(cat, key, amount):
         rule = rules.get((cat, key))
         if not rule:
-            return amount
+            try:
+                c_lim = float(cat_lims.get(cat, 0) or 0)
+            except (TypeError, ValueError):
+                c_lim = 0.0
+            if c_lim > 0:
+                rule = (c_lim, c_lim)
+            else:
+                return amount
         g_max, c_max = rule
         remain = float("inf")
         if use_global and g_max is not None:

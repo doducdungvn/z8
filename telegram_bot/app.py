@@ -1,5 +1,9 @@
 import os
 import sys
+import socket
+import threading
+import json
+import time
 from datetime import datetime
 
 if hasattr(sys.stdout, 'reconfigure'):
@@ -8,12 +12,13 @@ if hasattr(sys.stdout, 'reconfigure'):
     except Exception:
         pass
 
-from flask import Flask, request, jsonify
+from flask import Flask, request, jsonify, send_from_directory
 
 # Đảm bảo đường dẫn import
 sys.path.append(os.path.dirname(__file__))
 
 from telegram_service import bot_service
+from auth import require_admin, generate_admin_token, verify_admin_auth
 from lottery_engine import (
     fetch_xsmb,
     calculate_board_accounting,
@@ -21,7 +26,76 @@ from lottery_engine import (
     format_accounting_report
 )
 
+
+def get_local_ip_addresses() -> list[str]:
+    """Tự động phát hiện toàn bộ địa chỉ IP mạng LAN thực tế của thiết bị (Android/MiBox/PC)"""
+    ips = set()
+    # 1. Thử kết nối socket UDP ra ngoài để tìm IP card mạng chính
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.settimeout(0.5)
+        s.connect(("8.8.8.8", 80))
+        main_ip = s.getsockname()[0]
+        s.close()
+        if main_ip and not main_ip.startswith("127."):
+            ips.add(main_ip)
+    except Exception:
+        pass
+
+    # 2. Quét qua hostname
+    try:
+        hostname = socket.gethostname()
+        for ip in socket.gethostbyname_ex(hostname)[2]:
+            if not ip.startswith("127."):
+                ips.add(ip)
+    except Exception:
+        pass
+
+    return sorted(list(ips))
+
+
+def start_udp_beacon(port: int = 5005, beacon_port: int = 5006):
+    """Phát sóng UDP định kỳ để Tool C# trong mạng LAN tự động phát hiện mà không cần gõ IP"""
+    def _beacon_loop():
+        try:
+            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        except Exception:
+            return
+        while True:
+            try:
+                ips = get_local_ip_addresses()
+                payload = json.dumps({
+                    "service": "Z8_BOT_SERVER",
+                    "port": port,
+                    "ips": ips,
+                    "name": "Z8 Telegram Bot Server"
+                }).encode("utf-8")
+                sock.sendto(payload, ("<broadcast>", beacon_port))
+                sock.sendto(payload, ("255.255.255.255", beacon_port))
+            except Exception:
+                pass
+            time.sleep(3)
+
+    t = threading.Thread(target=_beacon_loop, daemon=True)
+    t.start()
+
+
 app = Flask(__name__)
+
+MINI_APP_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "mini_app", "www"))
+
+
+@app.route("/mini")
+@app.route("/mini/")
+def serve_mini_index():
+    return send_from_directory(MINI_APP_DIR, "index.html")
+
+
+@app.route("/mini/<path:filename>")
+def serve_mini_asset(filename):
+    return send_from_directory(MINI_APP_DIR, filename)
 
 # Cho phép CORS cho frontend localhost/lk và LAN IP
 @app.before_request
@@ -78,6 +152,7 @@ def get_status():
         "settled_at": settle_st.get("settled_at", ""),
         "settled_time": settle_st.get("settled_time", ""),
         "settle_status": settle_st,
+        "local_ips": get_local_ip_addresses(),
         "last_contractor_settlement": getattr(bot_service, "last_contractor_settlement", None)
     })
 
@@ -90,17 +165,24 @@ def get_config():
     return jsonify(cfg)
 
 
+@app.route("/api/bot/login", methods=["POST"])
 @app.route("/api/bot/verify_password", methods=["POST"])
 def verify_password():
     data = request.json or {}
     pwd = str(data.get("password", "")).strip()
-    actual = str(bot_service.config.get("admin_password", "123456")).strip()
-    if pwd and pwd == actual:
-        return jsonify({"success": True})
+    actual = str(bot_service.config.get("admin_password", "")).strip()
+    if not actual or verify_admin_auth(pwd, actual):
+        token = generate_admin_token(actual)
+        return jsonify({
+            "success": True,
+            "token": token,
+            "message": "Xác thực thành công!"
+        })
     return jsonify({"success": False, "error": "Mật khẩu không chính xác!"}), 401
 
 
 @app.route("/api/bot/change_password", methods=["POST"])
+@require_admin(lambda: bot_service)
 def change_password():
     data = request.json or {}
     old_pwd = str(data.get("old_password", "")).strip()
@@ -119,6 +201,7 @@ def change_password():
 
 
 @app.route("/api/bot/config", methods=["POST"])
+@require_admin(lambda: bot_service)
 def update_config():
     data = request.json or {}
     current = bot_service.config
@@ -127,6 +210,8 @@ def update_config():
         current["bot_token"] = str(data["bot_token"]).strip()
     if "allowed_senders" in data:
         current["allowed_senders"] = data["allowed_senders"]
+    if "shareholders" in data:
+        current["shareholders"] = bot_service.normalize_shareholders(data["shareholders"])
     if "target_recipient" in data:
         current["target_recipient"] = str(data["target_recipient"]).strip()
     if "auto_reply_client" in data:
@@ -153,6 +238,16 @@ def update_config():
         current["number_limit_client"] = bool(data["number_limit_client"])
     if "number_limit_rules" in data:
         current["number_limit_rules"] = str(data["number_limit_rules"])
+    if "number_limit_defaults" in data and isinstance(data["number_limit_defaults"], dict):
+        raw_def = data["number_limit_defaults"]
+        norm_def = {}
+        for k in ("de", "lo", "bacang", "xien"):
+            try:
+                v = float(raw_def.get(k, 0) or 0)
+            except (TypeError, ValueError):
+                v = 0.0
+            norm_def[k] = max(0.0, round(v, 2))
+        current["number_limit_defaults"] = norm_def
     if "cancel_detail_client" in data:
         current["cancel_detail_client"] = bool(data["cancel_detail_client"])
     if "cancel_detail_contractor" in data:
@@ -233,6 +328,7 @@ def update_config():
 
 
 @app.route("/api/bot/cleanup_history", methods=["POST"])
+@require_admin(lambda: bot_service)
 def cleanup_history():
     data = request.json or {}
     hours = data.get("hours")
@@ -250,36 +346,55 @@ def cleanup_history():
     if isinstance(res, dict):
         del_files = res.get("deleted_files", 0)
         del_inbox = res.get("deleted_inbox", 0)
+        del_chats = res.get("deleted_chats", 0)
     else:
         del_files = res
         del_inbox = 0
+        del_chats = 0
     return jsonify({
         "success": True,
         "deleted_files_count": del_files,
         "deleted_inbox_count": del_inbox,
-        "message": f"Đã dọn dẹp {del_files} file lưu trữ và {del_inbox} tin cược trong Hộp Thư thành công."
+        "deleted_chats_count": del_chats,
+        "message": f"Đã dọn dẹp {del_files} file lưu trữ, {del_inbox} tin cược và {del_chats} tin nhắn khung chat thành công."
     })
 
 
+@app.route("/api/bot/backup_telegram", methods=["POST"])
+@require_admin(lambda: bot_service)
+def backup_telegram():
+    data = request.json or {}
+    target = data.get("target") or bot_service.get_owner_chat_id()
+    ok, msg = bot_service.create_and_send_backup_zip(target)
+    return jsonify({
+        "success": ok,
+        "message": msg if ok else f"Lỗi gửi backup: {msg}"
+    }), (200 if ok else 400)
+
+
 @app.route("/api/bot/start", methods=["POST"])
+@require_admin(lambda: bot_service)
 def start_bot():
     res = bot_service.start()
     return jsonify(res)
 
 
 @app.route("/api/bot/stop", methods=["POST"])
+@require_admin(lambda: bot_service)
 def stop_bot():
     res = bot_service.stop()
     return jsonify(res)
 
 
 @app.route("/api/bot/stop_polling", methods=["POST"])
+@require_admin(lambda: bot_service)
 def stop_polling_route():
     res = bot_service.stop_polling()
     return jsonify(res)
 
 
 @app.route("/api/bot/toggle_mode", methods=["POST"])
+@require_admin(lambda: bot_service)
 def toggle_mode_route():
     cur = bot_service.config.get("bot_mode", "auto")
     new_mode = "manual" if cur == "auto" else "auto"
@@ -306,6 +421,7 @@ def _is_blank_id(v):
 
 @app.route("/api/bot/approve_bet", methods=["POST"])
 @app.route("/api/bot/approve_pending", methods=["POST"])
+@require_admin(lambda: bot_service)
 def approve_bet_route():
     data = request.json or {}
     pid = data.get("pending_id")
@@ -330,6 +446,7 @@ def approve_all_bets_route():
 
 @app.route("/api/bot/reject_bet", methods=["POST"])
 @app.route("/api/bot/reject_pending", methods=["POST"])
+@require_admin(lambda: bot_service)
 def reject_bet_route():
     data = request.json or {}
     pid = data.get("pending_id")
@@ -900,7 +1017,8 @@ def settle_now():
         kq,
         notify_clients=send_tg,
         notify_recipient=send_tg,
-        notify_owner=send_tg
+        notify_owner=send_tg,
+        notify_shareholders=send_tg
     )
     bot_service._reset_after_settle(kq.get('date', ''), settle_result=res, kqxs=kq)
     if isinstance(res, dict):
@@ -953,5 +1071,15 @@ if __name__ == "__main__":
         except Exception as e:
             print(f"[WARN] Khởi động bot tự động: {e}")
     port = int(os.environ.get("PORT", 5005))
-    print(f"[OK] Telegram Bot Backend Server running on http://0.0.0.0:{port}")
+    local_ips = get_local_ip_addresses()
+    print("=" * 64)
+    print("  ☆ Z8 TELEGRAM BOT SERVER - TỰ ĐỘNG PHÁT HIỆN MẠNG LAN ☆")
+    if local_ips:
+        for ip in local_ips:
+            print(f"  👉 ĐỊA CHỈ TRUY CẬP LAN: http://{ip}:{port}")
+    else:
+        print(f"  👉 ĐỊA CHỈ TRUY CẬP CỤC BỘ: http://127.0.0.1:{port}")
+    print("  ⚡ Đã bật sóng dò tìm tự động (UDP Beacon Port 5006)")
+    print("=" * 64)
+    start_udp_beacon(port=port, beacon_port=5006)
     app.run(host="0.0.0.0", port=port, debug=False)

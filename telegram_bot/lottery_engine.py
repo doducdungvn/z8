@@ -750,3 +750,58 @@ def calculate_single_client_accounting(client_bets: dict, kqxs: dict, price_conf
         "report_text": report_text,
         "date": date_val
     }
+
+
+def calculate_shareholder_accounting(giulai_data: dict, percent: float) -> dict:
+    """
+    Tính toán phần ăn chia thắng/thua của 1 cổ đông dựa trên bảng giữ lại (giulai) và tỷ lệ %.
+    """
+    pct = max(0.0, min(100.0, float(percent or 0.0)))
+    ratio = pct / 100.0
+    g = giulai_data or {}
+
+    total_von = float(g.get("totalVon", 0.0) or 0.0)
+    total_trung = float(g.get("totalTrung", 0.0) or 0.0)
+    total_net = float(g.get("totalNet", 0.0) or 0.0)
+
+    return {
+        "percent": pct,
+        "board_totalVon": total_von,
+        "board_totalTrung": total_trung,
+        "board_totalNet": total_net,
+        "shareVon": total_von * ratio,
+        "shareTrung": total_trung * ratio,
+        "shareNet": total_net * ratio,
+        "deNet": float(g.get("deNet", 0.0) or 0.0) * ratio,
+        "loNet": float(g.get("loNet", 0.0) or 0.0) * ratio,
+        "baCangNet": float(g.get("baCangNet", 0.0) or 0.0) * ratio,
+        "xienNet": float(g.get("xienNet", 0.0) or 0.0) * ratio,
+    }
+
+
+def format_shareholder_report(report_data: dict, shareholder_name: str, percent: float) -> str:
+    """
+    Định dạng tin nhắn chốt tiền cuối ngày cho từng cổ đông theo tỷ lệ % ăn chia bảng giữ lại.
+    """
+    giulai = report_data.get("giulai", {}) or {}
+    pct = max(0.0, min(100.0, float(percent or 0.0)))
+    pct_str = f"{int(pct)}" if float(pct).is_integer() else f"{pct:g}"
+    sh_acc = calculate_shareholder_accounting(giulai, pct)
+
+    def fmt_num(val):
+        return f"{round(val):,}".replace(",", ".")
+
+    base_report = format_accounting_report(report_data, "giulai")
+    share_net = sh_acc["shareNet"]
+    share_label = "Lời (Nhận về)" if share_net >= 0 else "Lỗ (Bù thêm)"
+    name_part = f" - {shareholder_name}" if shareholder_name else ""
+
+    lines = [
+        f"🤝 <b>CHỐT CỔ ĐÔNG ({pct_str}%){name_part}</b>",
+        "━━━━━━━━━━━━━━━━━━",
+        "🛡️ <b>Bảng giữ lại toàn hệ thống:</b>",
+        base_report,
+        "━━━━━━━━━━━━━━━━━━",
+        f"💰 <b>Phần cổ đông ({pct_str}%): {share_label}: {fmt_num(abs(share_net))}</b>",
+    ]
+    return "\n".join(lines)

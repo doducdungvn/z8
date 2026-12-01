@@ -5,6 +5,7 @@ import time
 import threading
 import requests
 import re
+import zipfile
 import html as _html
 from datetime import datetime, timezone, timedelta
 
@@ -29,13 +30,16 @@ from number_limits import (
     split_by_number_limits,
     count_bets,
 )
+from storage import atomic_write_json, backup_file, load_json_safe
 from lottery_engine import (
     DEFAULT_PRICE_CONFIG,
     fetch_xsmb,
     format_xsmb_message,
     calculate_board_accounting,
     calculate_single_client_accounting,
+    calculate_shareholder_accounting,
     format_accounting_report,
+    format_shareholder_report,
     format_price_config_summary,
     format_retain_config_summary
 )
@@ -62,6 +66,7 @@ class TelegramBotService:
         self.last_contractor_settlement = None  # Lưu bảng chốt tiền gần nhất nhận từ chủ thầu
         self.last_cleanup_ts = 0
         self.last_bet_timestamp = None
+        self.shareholder_msg_counter = 0
         self.balancer = BoardBalancer(self.config.get("retain_config", {}))
         self.is_running = False
         self.polling_thread = None
@@ -114,6 +119,8 @@ class TelegramBotService:
                         cfg["admin_password"] = "123456"
                     if "authenticated_admins" not in cfg:
                         cfg["authenticated_admins"] = []
+                    if "shareholders" not in cfg or not isinstance(cfg.get("shareholders"), list):
+                        cfg["shareholders"] = []
                     if "forward_contractor_to_owner" not in cfg:
                         cfg["forward_contractor_to_owner"] = False
                     if "forward_client_to_owner" not in cfg:
@@ -125,6 +132,8 @@ class TelegramBotService:
                     cfg.setdefault("number_limit_global", True)    # giới hạn tổng của cả bảng
                     cfg.setdefault("number_limit_client", False)   # giới hạn riêng từng khách
                     cfg.setdefault("number_limit_rules", "")
+                    if "number_limit_defaults" not in cfg or not isinstance(cfg.get("number_limit_defaults"), dict):
+                        cfg["number_limit_defaults"] = {"de": 0, "lo": 0, "bacang": 0, "xien": 0}
                     if "bot_filter_keywords" not in cfg:
                         cfg["bet_filter_keywords"] = ""
                     if "bot_mode" not in cfg:
@@ -169,6 +178,7 @@ class TelegramBotService:
             "number_limit_global": True,          # Giới hạn tổng của cả bảng
             "number_limit_client": False,         # Giới hạn riêng từng khách
             "number_limit_rules": "",             # Danh sách luật (xem number_limits.py)
+            "number_limit_defaults": {"de": 0, "lo": 0, "bacang": 0, "xien": 0},  # Giới hạn chung theo loại (0 = không giới hạn)
             "cancel_detail_client": False,      # Kèm diễn giải con số cược khi nhắn hủy cho Khách
             "cancel_detail_contractor": False,  # Kèm diễn giải con số cược khi báo hủy cho Chủ thầu
             "ok_detail_client": False,          # Kèm diễn giải con số cược & giá tiền khi Ok tin cho Khách
@@ -190,7 +200,8 @@ class TelegramBotService:
                 "admin_bypass": False
             },
             "admin_password": "123456",
-            "authenticated_admins": []
+            "authenticated_admins": [],
+            "shareholders": []
         }
         self.save_config(default_cfg)
         return default_cfg
@@ -210,6 +221,105 @@ class TelegramBotService:
                 return True
         admins = [str(x).strip().lstrip("@").lower() for x in self.config.get("authenticated_admins", [])]
         return cid in admins or (u and u in admins)
+
+    @staticmethod
+    def normalize_shareholders(raw_list) -> list[dict]:
+        """Chuẩn hóa danh sách Cổ đông [{chat_id, name, percent}]."""
+        if not isinstance(raw_list, list):
+            return []
+        result = []
+        seen = set()
+        for item in raw_list:
+            if not isinstance(item, dict):
+                continue
+            cid = str(item.get("chat_id", "") or item.get("id", "") or "").strip()
+            if not cid:
+                continue
+            try:
+                pct = float(item.get("percent", 0) or 0)
+            except (TypeError, ValueError):
+                pct = 0.0
+            pct = max(0.0, min(100.0, round(pct, 2)))
+            name = str(item.get("name", "") or "").strip()
+            key = cid.lstrip("@").lower()
+            if key in seen:
+                continue
+            seen.add(key)
+            result.append({
+                "chat_id": cid,
+                "name": name,
+                "percent": pct,
+            })
+        return result
+
+    def get_shareholders(self) -> list[dict]:
+        """Trả về danh sách cổ đông hợp lệ (có chat_id và percent > 0)."""
+        raw = self.config.get("shareholders", [])
+        return [s for s in self.normalize_shareholders(raw) if s.get("percent", 0) > 0]
+
+    def is_shareholder(self, chat_id: int | str, username: str = "") -> bool:
+        """Kiểm tra một chat_id hoặc username có thuộc phân quyền Cổ đông không."""
+        cid = str(chat_id).strip()
+        u = (username or "").strip().lstrip("@").lower()
+        if not u and hasattr(self, "known_users") and cid in self.known_users:
+            u = (self.known_users[cid].get("username") or "").strip().lstrip("@").lower()
+        for sh in self.get_shareholders():
+            sh_clean = str(sh.get("chat_id", "")).strip().lstrip("@").lower()
+            if cid == sh_clean or cid == str(sh.get("chat_id", "")).strip() or (u and u == sh_clean):
+                return True
+        return False
+
+    def notify_shareholders_retained(self, retained_text: str, msg_idx=None) -> int:
+        """
+        Sau mỗi tin cược được nhận, gửi các con số được giữ lại của tin đó cho từng Cổ đông.
+        Trả về số cổ đông đã gửi thành công.
+        """
+        shareholders = self.get_shareholders()
+        if not shareholders:
+            return 0
+        txt = (retained_text or "").strip()
+        if not txt or txt == "Không ôm (Chuyển 100%)":
+            return 0
+
+        self.shareholder_msg_counter = getattr(self, "shareholder_msg_counter", 0) + 1
+        seq = self.shareholder_msg_counter
+        sent_cnt = 0
+        for sh in shareholders:
+            sh_cid = sh.get("chat_id", "").strip()
+            pct = sh.get("percent", 0.0)
+            pct_str = f"{int(pct)}" if float(pct).is_integer() else f"{pct:g}"
+            msg = (
+                f"🤝 <b>GIỮ LẠI TIN #{seq}</b> (Cổ phần {pct_str}%):\n"
+                f"{txt}"
+            )
+            ok, err = self.send_telegram_message(sh_cid, msg, track_for_cleanup=True, tag="shareholder_bet")
+            if ok:
+                sent_cnt += 1
+            else:
+                self.log(f"⚠️ Lỗi gửi tin giữ lại #{seq} cho cổ đông {sh_cid}: {err}", "WARN")
+        if sent_cnt > 0:
+            self.log(f"🤝 Đã gửi tin giữ lại #{seq} tới {sent_cnt}/{len(shareholders)} cổ đông.", "INFO")
+        return sent_cnt
+
+    def notify_shareholders_cancel(self, retained_text: str, msg_idx=None) -> int:
+        """Thông báo hủy phần giữ lại cho các Cổ đông khi khách hủy tin."""
+        shareholders = self.get_shareholders()
+        if not shareholders:
+            return 0
+        txt = (retained_text or "").strip()
+        if not txt or txt == "Không ôm (Chuyển 100%)":
+            return 0
+
+        sent_cnt = 0
+        for sh in shareholders:
+            sh_cid = sh.get("chat_id", "").strip()
+            msg = f"🚫 <b>HỦY TIN GIỮ LẠI:</b>\n{txt}"
+            ok, err = self.send_telegram_message(sh_cid, msg, track_for_cleanup=True, tag="shareholder_cancel")
+            if ok:
+                sent_cnt += 1
+            else:
+                self.log(f"⚠️ Lỗi gửi báo hủy tin giữ lại cho cổ đông {sh_cid}: {err}", "WARN")
+        return sent_cnt
 
     def get_owner_chat_id(self) -> str:
         """Lấy Chat ID dạng số của Chủ bot để gửi thông báo hệ thống / tin cược treo"""
@@ -286,26 +396,18 @@ class TelegramBotService:
         if cfg:
             self.config = cfg
         try:
-            with open(CONFIG_PATH, "w", encoding="utf-8") as f:
-                json.dump(self.config, f, ensure_ascii=False, indent=2)
+            atomic_write_json(CONFIG_PATH, self.config, make_backup=True)
             if hasattr(self, "balancer"):
                 self.balancer.config = self.config.get("retain_config", {})
         except Exception as e:
             self.log(f"Lỗi lưu config.json: {e}", "ERROR")
 
     def load_known_users(self) -> dict:
-        if os.path.exists(KNOWN_USERS_PATH):
-            try:
-                with open(KNOWN_USERS_PATH, "r", encoding="utf-8") as f:
-                    return json.load(f)
-            except Exception:
-                pass
-        return {}
+        return load_json_safe(KNOWN_USERS_PATH, default={})
 
     def save_known_users(self):
         try:
-            with open(KNOWN_USERS_PATH, "w", encoding="utf-8") as f:
-                json.dump(self.known_users, f, ensure_ascii=False, indent=2)
+            atomic_write_json(KNOWN_USERS_PATH, self.known_users, make_backup=False)
         except Exception:
             pass
 
@@ -325,52 +427,30 @@ class TelegramBotService:
         self.save_known_users()
 
     def load_client_bets(self) -> dict:
-        if os.path.exists(CLIENT_BETS_PATH):
-            try:
-                with open(CLIENT_BETS_PATH, "r", encoding="utf-8") as f:
-                    return json.load(f)
-            except Exception:
-                pass
-        return {}
+        return load_json_safe(CLIENT_BETS_PATH, default={})
 
     def save_client_bets(self):
         try:
-            with open(CLIENT_BETS_PATH, "w", encoding="utf-8") as f:
-                json.dump(self.client_bets, f, ensure_ascii=False, indent=2)
+            atomic_write_json(CLIENT_BETS_PATH, self.client_bets, make_backup=True)
         except Exception:
             pass
 
     def load_pending_bets(self) -> list:
-        if os.path.exists(PENDING_BETS_PATH):
-            try:
-                with open(PENDING_BETS_PATH, "r", encoding="utf-8") as f:
-                    return json.load(f)
-            except Exception:
-                pass
-        return []
+        return load_json_safe(PENDING_BETS_PATH, default=[])
 
     def save_pending_bets(self):
         try:
-            with open(PENDING_BETS_PATH, "w", encoding="utf-8") as f:
-                json.dump(self.pending_bets, f, ensure_ascii=False, indent=2)
+            atomic_write_json(PENDING_BETS_PATH, self.pending_bets, make_backup=False)
         except Exception:
             pass
 
     def load_chat_conversations(self) -> dict:
-        if os.path.exists(CHAT_CONVERSATIONS_PATH):
-            try:
-                with open(CHAT_CONVERSATIONS_PATH, "r", encoding="utf-8") as f:
-                    data = json.load(f)
-                    if isinstance(data, dict):
-                        return data
-            except Exception:
-                pass
-        return {}
+        data = load_json_safe(CHAT_CONVERSATIONS_PATH, default={})
+        return data if isinstance(data, dict) else {}
 
     def save_chat_conversations(self):
         try:
-            with open(CHAT_CONVERSATIONS_PATH, "w", encoding="utf-8") as f:
-                json.dump(self.chat_conversations, f, ensure_ascii=False, indent=2)
+            atomic_write_json(CHAT_CONVERSATIONS_PATH, self.chat_conversations, make_backup=False)
         except Exception:
             pass
 
@@ -1250,6 +1330,11 @@ class TelegramBotService:
             )
             self.send_telegram_message(str(owner_cid), owner_msg, force=True, tag="owner_alert")
 
+        # 5b. Thông báo hủy phần giữ lại cho Cổ đông (nếu tin này có phần giữ lại)
+        cancelled_retain_txt = str(found_item.get("retain_text", "") or "").strip()
+        if cancelled_retain_txt and cancelled_retain_txt != "Không ôm (Chuyển 100%)":
+            self.notify_shareholders_cancel(cancelled_retain_txt, msg_idx=target_msg_idx)
+
         include_details_client = bool(self.config.get("cancel_detail_client", False))
         if include_details_client and (item_parsed or raw_text_cancelled):
             p_cancel = item_parsed if (item_parsed and any(item_parsed.get(k) for k in ("de", "lo", "bacang", "xien2", "xien3", "xien4"))) else (parse_bet_message(raw_text_cancelled) if raw_text_cancelled else {})
@@ -1370,6 +1455,7 @@ class TelegramBotService:
             self.client_bets = {}
             self.save_client_bets()
             self.client_msg_counters = {}
+            self.shareholder_msg_counter = 0
             self.pending_bets = []
             self.save_pending_bets()
             self.is_settled_today = False
@@ -1436,18 +1522,11 @@ class TelegramBotService:
         }
 
     def load_tracked_messages(self) -> list:
-        if os.path.exists(TRACKED_MESSAGES_PATH):
-            try:
-                with open(TRACKED_MESSAGES_PATH, "r", encoding="utf-8") as f:
-                    return json.load(f)
-            except Exception:
-                pass
-        return []
+        return load_json_safe(TRACKED_MESSAGES_PATH, default=[])
 
     def save_tracked_messages(self):
         try:
-            with open(TRACKED_MESSAGES_PATH, "w", encoding="utf-8") as f:
-                json.dump(self.tracked_messages, f, ensure_ascii=False, indent=2)
+            atomic_write_json(TRACKED_MESSAGES_PATH, self.tracked_messages, make_backup=False)
         except Exception:
             pass
 
@@ -1736,10 +1815,19 @@ class TelegramBotService:
         rules, errs = parse_number_limit_rules(self.config.get("number_limit_rules", ""))
         for e in errs:
             self.log(f"[Hạn mức số] {e}", "WARN")
-        if not rules:
+        cat_limits = self.config.get("number_limit_defaults") or {}
+        has_cat_limits = False
+        for c_key in ("de", "lo", "bacang", "xien"):
+            try:
+                if float(cat_limits.get(c_key, 0) or 0) > 0:
+                    has_cat_limits = True
+                    break
+            except (TypeError, ValueError):
+                pass
+        if not rules and not has_cat_limits:
             return parsed, ""
         glob, cli = self._collect_limit_totals(chat_id_str)
-        accepted, rejected = split_by_number_limits(parsed, rules, glob, cli, use_g, use_c)
+        accepted, rejected = split_by_number_limits(parsed, rules, glob, cli, use_g, use_c, category_limits=cat_limits)
         if count_bets(rejected) == 0:
             return parsed, ""
         text = format_rejected_receipt(rejected)
@@ -1818,6 +1906,70 @@ class TelegramBotService:
             err_msg = f"Lỗi kết nối máy chủ Telegram: {e}"
             self.log(f"Lỗi kết nối tới {recipient}: {err_msg}", "ERROR")
             return False, err_msg
+
+    def send_telegram_document(self, recipient: str, file_path: str, caption: str = "") -> tuple[bool, str]:
+        """Gửi tệp tin đính kèm (file backup zip, báo cáo) qua Telegram Bot API"""
+        token = self.config.get("bot_token", "").strip()
+        if not token:
+            return False, "Chưa nhập Bot Token."
+        owner_id = self.get_owner_chat_id()
+        rec_str = str(recipient).strip()
+        chat_id = owner_id if (rec_str in [owner_id, "1023927138", "@Zeng86", "Zeng86", "@zeng86", "zeng86"] or not rec_str) else rec_str
+        
+        url = f"https://api.telegram.org/bot{token}/sendDocument"
+        try:
+            with open(file_path, "rb") as f:
+                files = {"document": f}
+                data = {"chat_id": chat_id, "caption": caption, "parse_mode": "HTML"}
+                resp = requests.post(url, data=data, files=files, timeout=35)
+                res_data = resp.json()
+                if not res_data.get("ok"):
+                    desc = res_data.get("description", "Lỗi gửi file Telegram")
+                    self.log(f"Lỗi gửi file tới {chat_id}: {desc}", "WARN")
+                    return False, desc
+                return True, "Gửi file thành công"
+        except Exception as e:
+            err_msg = f"Lỗi gửi tệp tin tới Telegram: {e}"
+            self.log(err_msg, "ERROR")
+            return False, err_msg
+
+    def create_and_send_backup_zip(self, recipient: str = None) -> tuple[bool, str]:
+        """Tạo file zip chứa toàn bộ database JSON và gửi về Telegram Chủ bot"""
+        rec = recipient or self.get_owner_chat_id()
+        ts_str = now_vn().strftime("%Y%m%d_%H%M%S")
+        zip_name = f"Z8_Backup_{ts_str}.zip"
+        bot_dir = os.path.dirname(__file__)
+        zip_path = os.path.join(bot_dir, zip_name)
+        
+        target_files = [
+            CONFIG_PATH, CLIENT_BETS_PATH, PENDING_BETS_PATH, 
+            KNOWN_USERS_PATH, CHAT_CONVERSATIONS_PATH, TRACKED_MESSAGES_PATH
+        ]
+        try:
+            with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
+                for fp in target_files:
+                    if os.path.exists(fp):
+                        zf.write(fp, os.path.basename(fp))
+            
+            caption = (
+                f"📦 <b>BẢN SAO LƯU DỮ LIỆU Z8 BOT AN TOÀN</b>\n"
+                f"⏰ Thời gian: <code>{now_vn().strftime('%d/%m/%Y %H:%M:%S')}</code>\n"
+                f"📁 File: <code>{zip_name}</code>\n"
+                f"💡 Tự động bảo vệ dữ liệu sổ sách, an tâm 100% không lo mất dữ liệu."
+            )
+            ok, msg = self.send_telegram_document(rec, zip_path, caption=caption)
+            try:
+                if os.path.exists(zip_path):
+                    os.remove(zip_path)
+            except Exception:
+                pass
+            if ok:
+                self.log(f"✅ Đã gửi bản sao lưu dữ liệu Telegram {zip_name} về Chủ bot thành công!", "SUCCESS")
+            return ok, msg
+        except Exception as e:
+            err_str = f"Lỗi tạo tệp sao lưu zip: {e}"
+            self.log(err_str, "ERROR")
+            return False, err_str
 
     def check_bot_token(self) -> dict:
         """Kiểm tra tính hợp lệ của Bot Token qua getMe"""
@@ -2310,6 +2462,7 @@ class TelegramBotService:
                 "sender_label": sender_label,
                 "text": text,
                 "parsed": json.loads(json.dumps(parsed)),
+                "retained_text": single_retained_txt,
                 "created_at": time.time()
             })
             self.log(f"Khách {sender_label}: {text} (Đã duyệt tin #{pending_id} -> Đã chuyển thầu {target_recipient}, chờ thầu Ok mới nhắn khách...)", "INFO")
@@ -2320,6 +2473,7 @@ class TelegramBotService:
                     self.send_telegram_message(chat_id_str, chunk, track_for_cleanup=True, tag="receipt")
             else:
                 self.send_telegram_message(chat_id_str, receipt_text, track_for_cleanup=True, tag="receipt")
+            self.notify_shareholders_retained(single_retained_txt, msg_idx=msg_idx)
             self.log(f"Khách {sender_label}: {text} (Đã duyệt tin #{pending_id} -> Giữ lại 100%, đã nhắn Ok tin {msg_idx})", "SUCCESS")
 
         # 6. Đánh dấu đã duyệt
@@ -2437,6 +2591,8 @@ class TelegramBotService:
                 r_text = pending.get("receipt_text", "")
                 if r_text:
                     self.send_telegram_message(chat_id_str, r_text, track_for_cleanup=True, tag="receipt")
+                ret_txt = pending.get("retained_text") or h.get("retain_text", "")
+                self.notify_shareholders_retained(ret_txt, msg_idx=m_idx)
                 self.pending_client_receipts.remove(pending)
         self.save_client_bets()
         self.log(f"Chủ bot đã DUYỆT tin #{m_idx} của khách {chat_id_str}", "SUCCESS")
@@ -2643,6 +2799,13 @@ class TelegramBotService:
                                         self.send_telegram_message(cid, chunk, track_for_cleanup=True, tag="receipt")
                                 else:
                                     self.send_telegram_message(cid, r_text, track_for_cleanup=True, tag="receipt")
+                                ret_txt = pending.get("retained_text", "")
+                                if not ret_txt and cid in self.client_bets:
+                                    for h in self.client_bets[cid].get("history", []):
+                                        if h.get("msg_index") == m_idx and not h.get("voided", False):
+                                            ret_txt = h.get("retain_text", "")
+                                            break
+                                self.notify_shareholders_retained(ret_txt, msg_idx=m_idx)
                                 self.log(f"Khách {s_label}: {orig_text} (Chủ thầu đã Ok -> Đã nhắn lại Ok tin {m_idx})", "SUCCESS")
                             self.pending_client_receipts.clear()
                             self.pending_recipient_acks = None
@@ -4026,6 +4189,7 @@ class TelegramBotService:
             self.client_bets = {}
             self.save_client_bets()
             self.client_msg_counters = {}
+            self.shareholder_msg_counter = 0
             self.pending_bets = []
             self.save_pending_bets()
             self.pending_client_receipts = []
@@ -4171,6 +4335,7 @@ class TelegramBotService:
                     "sender_label": sender_label,
                     "text": text,
                     "parsed": json.loads(json.dumps(parsed)),
+                    "retained_text": single_retained_txt,
                     "created_at": time.time()
                 })
                 self.log(f"Khách {sender_label}: {text} (Đã chuyển thầu {target_recipient}, chờ thầu Ok mới nhắn khách...)", "INFO")
@@ -4181,8 +4346,11 @@ class TelegramBotService:
                         self.send_telegram_message(chat_id_str, chunk, track_for_cleanup=True, tag="receipt")
                 else:
                     self.send_telegram_message(chat_id_str, receipt_text, track_for_cleanup=True, tag="receipt")
+                self.notify_shareholders_retained(single_retained_txt, msg_idx=msg_idx)
                 self.log(f"Khách {sender_label}: {text} (Giữ lại 100% -> Đã nhắn lại Ok tin {msg_idx})", "INFO")
         else:
+            if not has_forwarded_excess:
+                self.notify_shareholders_retained(single_retained_txt, msg_idx=msg_idx)
             self.log(f"Khách {sender_label}: {text}", "INFO")
 
     def get_client_price_config(self, chat_id: str, username: str = None) -> dict:
@@ -4207,7 +4375,7 @@ class TelegramBotService:
         # 3. Mặc định dùng bảng giá chung
         return self.config.get("price_config", DEFAULT_PRICE_CONFIG)
 
-    def settle_all(self, kqxs: dict, notify_clients: bool = True, notify_recipient: bool = True, notify_owner: bool = True, requested_by: str = None) -> dict:
+    def settle_all(self, kqxs: dict, notify_clients: bool = True, notify_recipient: bool = True, notify_owner: bool = True, notify_shareholders: bool = True, requested_by: str = None) -> dict:
         """
         Chốt tiền âm/dương tự động hoặc thủ công dựa trên KQXS.
         - Gửi tin nhắn chốt tiền riêng cho từng khách cược đã đánh trong ngày (theo bảng giá riêng của khách nếu có).
@@ -4308,21 +4476,80 @@ class TelegramBotService:
                 else:
                     self.log(f"❌ Lỗi gửi chốt tiền tới người nhận {target_recipient}: {err}", "WARN")
 
+        # 2b. Tính toán & Gửi chốt tiền phần GIỮ LẠI cho từng Cổ đông theo tỷ lệ %
+        shareholder_reports = []
+        settled_shareholders = 0
+        giulai_data = acc.get("giulai", {}) or {}
+        shareholders_list = self.get_shareholders()
+        if shareholders_list and giulai_data.get("totalVon", 0) > 0:
+            for sh in shareholders_list:
+                sh_cid = sh.get("chat_id", "").strip()
+                sh_name = sh.get("name", "").strip() or sh_cid
+                sh_pct = float(sh.get("percent", 0.0) or 0.0)
+                if sh_pct <= 0:
+                    continue
+                sh_acc = calculate_shareholder_accounting(giulai_data, sh_pct)
+                sh_msg = format_shareholder_report(acc, sh_name, sh_pct)
+                sent_ok = False
+                if notify_shareholders:
+                    ok, err = self.send_telegram_message(sh_cid, sh_msg, track_for_cleanup=True, tag="shareholder_settlement")
+                    if ok:
+                        sent_ok = True
+                        settled_shareholders += 1
+                        self.log(f"🤝 Đã gửi chốt cổ đông ({sh_pct:g}%) tới {sh_name} ({sh_cid}):\n{sh_msg}", "SUCCESS")
+                    else:
+                        self.log(f"❌ Lỗi gửi chốt cổ đông tới {sh_name} ({sh_cid}): {err}", "WARN")
+                else:
+                    settled_shareholders += 1
+                shareholder_reports.append({
+                    "chat_id": sh_cid,
+                    "name": sh_name,
+                    "percent": sh_pct,
+                    "accounting": sh_acc,
+                    "net": sh_acc.get("shareNet", 0.0),
+                    "text": sh_msg,
+                    "sent": sent_ok
+                })
+
         # 3. Gửi Báo Cáo Tổng Hợp cho Chủ Bảng (owner)
         owner_chat_id = self.get_owner_chat_id() or requested_by
         thau_rep = format_accounting_report(acc, "thau")
         giulai_rep = format_accounting_report(acc, "giulai")
         chuyen_rep = format_accounting_report(acc, "chuyen")
 
+        shareholder_summary_block = ""
+        if shareholder_reports:
+            def _fmt_v(val):
+                return f"{round(val):,}".replace(",", ".")
+            sh_lines = ["\n🤝 <b>CHIA CỔ ĐÔNG (PHẦN GIỮ LẠI):</b>"]
+            total_sh_pct = 0.0
+            total_sh_net = 0.0
+            for sr in shareholder_reports:
+                p = sr["percent"]
+                p_str = f"{int(p)}" if float(p).is_integer() else f"{p:g}"
+                n_val = sr["net"]
+                n_lbl = "Lời" if n_val >= 0 else "Lỗ"
+                sh_lines.append(f"• {sr['name']} ({p_str}%): {n_lbl} {_fmt_v(abs(n_val))}")
+                total_sh_pct += p
+                total_sh_net += n_val
+            owner_rem_pct = max(0.0, round(100.0 - total_sh_pct, 2))
+            owner_rem_pct_str = f"{int(owner_rem_pct)}" if float(owner_rem_pct).is_integer() else f"{owner_rem_pct:g}"
+            owner_rem_net = float(giulai_data.get("totalNet", 0.0) or 0.0) - total_sh_net
+            owner_rem_lbl = "Lời" if owner_rem_net >= 0 else "Lỗ"
+            sh_lines.append(f"👑 Chủ bảng còn ({owner_rem_pct_str}%): {owner_rem_lbl} {_fmt_v(abs(owner_rem_net))}")
+            shareholder_summary_block = "\n".join(sh_lines) + "\n"
+
+        sh_footer = f" | {settled_shareholders} cổ đông" if shareholder_reports else ""
         full_summary = (
             f"🏆 <b>BÁO CÁO TỔNG KẾT NGÀY - {date_str}</b>\n"
             f"━━━━━━━━━━━━━━━━━━\n"
             f"📋 <b>BẢNG THẦU (Nhận khách):</b>\n{thau_rep}\n\n"
             f"🛸 <b>BẢNG CHUYỂN (Thầu trên):</b>\n{chuyen_rep}\n\n"
             f"🛡️ <b>BẢNG GIỮ LẠI (Thực thu):</b>\n{giulai_rep}\n"
+            f"{shareholder_summary_block}"
             f"━━━━━━━━━━━━━━━━━━\n"
             f"👑 Đề: <b>{kqxs.get('special_last2', '--')}</b> | 3C: <b>{kqxs.get('special_last3', '---')}</b>\n"
-            f"👥 <i>Đã gửi bảng chốt tiền tới: {settled_clients} khách cược.</i>"
+            f"👥 <i>Đã gửi bảng chốt tiền tới: {settled_clients} khách cược{sh_footer}.</i>"
         )
 
         if notify_owner and owner_chat_id:
@@ -4365,6 +4592,8 @@ class TelegramBotService:
             "special_last3": db_c3,
             "accounting": acc,
             "settled_clients_count": settled_clients or len(client_messages),
+            "settled_shareholders_count": settled_shareholders,
+            "shareholder_reports": shareholder_reports,
             "client_reports": client_reports,
             "client_messages": client_messages,
             "client_texts": client_messages,
@@ -4431,10 +4660,11 @@ class TelegramBotService:
             retention_hours = 36.0
 
         if retention_hours <= 0:
-            return {"deleted_files": 0, "deleted_inbox": 0, "total": 0}
+            return {"deleted_files": 0, "deleted_inbox": 0, "deleted_chats": 0, "total": 0}
 
         deleted_files = 0
         deleted_inbox = 0
+        deleted_chats = 0
         now_ts = now_vn().timestamp()
         retention_seconds = retention_hours * 3600.0
 
@@ -4534,13 +4764,39 @@ class TelegramBotService:
                 self.pending_bets = new_pending
                 self.save_pending_bets()
 
-        if deleted_inbox > 0:
-            self.log(f"🗑️ [Dọn Hộp Thư] Đã xóa {deleted_inbox} tin cược cũ hơn {retention_hours:g} tiếng khỏi Hộp Thư.", "INFO")
+        # 4. Dọn dẹp tin nhắn chat cũ trong chat_conversations.json (Khung chat 2 chiều)
+        chats_changed = False
+        if hasattr(self, "chat_conversations") and isinstance(self.chat_conversations, dict):
+            for cid_str, conv in list(self.chat_conversations.items()):
+                msgs = conv.get("messages", [])
+                if not msgs:
+                    continue
+                new_msgs = []
+                for m in msgs:
+                    m_ts = 0.0
+                    if isinstance(m, dict):
+                        if isinstance(m.get("ts"), (int, float)) and m["ts"] > 0:
+                            m_ts = float(m["ts"])
+                        else:
+                            m_ts = _parse_msg_ts(m)
+                    if m_ts > 0 and (now_ts - m_ts >= retention_seconds):
+                        deleted_chats += 1
+                        chats_changed = True
+                    else:
+                        new_msgs.append(m)
+                if len(new_msgs) != len(msgs):
+                    conv["messages"] = new_msgs
+            if chats_changed:
+                self.save_chat_conversations()
+
+        if deleted_inbox > 0 or deleted_chats > 0:
+            self.log(f"🗑️ [Dọn Lịch Sử] Đã xóa {deleted_inbox} tin cược & {deleted_chats} tin nhắn chat cũ hơn {retention_hours:g} tiếng.", "INFO")
 
         return {
             "deleted_files": deleted_files,
             "deleted_inbox": deleted_inbox,
-            "total": deleted_files + deleted_inbox
+            "deleted_chats": deleted_chats,
+            "total": deleted_files + deleted_inbox + deleted_chats
         }
 
     def load_daily_archive(self, date_str: str) -> dict:
@@ -4689,16 +4945,21 @@ class TelegramBotService:
             old_date = self.current_date
             self.log(f"⏰ [12H ĐÊM - SANG NGÀY MỚI {today_str}] Tự động reset toàn bộ các con số thống kê về 0...", "INFO")
 
-            # Lưu archive nếu ngày cũ còn dữ liệu chưa lưu
+            # Lưu archive và tự động gửi backup dữ liệu ngày cũ về Telegram Chủ bot
             has_old_data = bool(self.client_bets or (hasattr(self, "balancer") and self.balancer.step_count > 0) or getattr(self, "pending_bets", []))
             if has_old_data and not getattr(self, "is_settled_today", False):
                 self.save_daily_archive(old_date)
+            try:
+                self.create_and_send_backup_zip()
+            except Exception as bkp_err:
+                self.log(f"Lỗi gửi backup tự động nửa đêm: {bkp_err}", "WARN")
 
             # Reset sạch sẽ đón ngày mới
             self.balancer.reset_board()
             self.client_bets = {}
             self.save_client_bets()
             self.client_msg_counters = {}
+            self.shareholder_msg_counter = 0
             self.pending_bets = []
             self.save_pending_bets()
             self.pending_client_receipts = []
@@ -4831,6 +5092,13 @@ class TelegramBotService:
                             self.check_and_cleanup_traces()
                         except Exception as ex:
                             self.log(f"Lỗi tự động xóa dấu vết cược: {ex}", "WARN")
+
+                    if now_ts - getattr(self, "last_history_cleanup_ts", 0) >= 600:
+                        self.last_history_cleanup_ts = now_ts
+                        try:
+                            self.cleanup_old_history()
+                        except Exception as ex:
+                            self.log(f"Lỗi tự động dọn lịch sử tin cược cũ: {ex}", "WARN")
 
                     # Tự động kiểm tra chuyển ngày mới qua nửa đêm (00:00)
                     try:
