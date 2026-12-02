@@ -2433,7 +2433,9 @@ class TelegramBotService:
         # Lưu nội dung cân chuyển và giữ lại vào chi tiết tin khách
         single_transfer_txt = self.balancer.format_transfer_message(excess, include_header=False) if excess_count > 0 else ""
         single_retained_txt = self.balancer.calculate_retained_from_single_bet(parsed, excess)
-        is_bet_ok = not has_forwarded_excess
+        wait_contractor_ack = bool(self.config.get("check_recipient_ack", True))
+        need_wait_contractor = has_forwarded_excess and wait_contractor_ack
+        is_bet_ok = not need_wait_contractor
         self.update_last_bet_transfer(chat_id_str, transfer_text=single_transfer_txt, retain_text=single_retained_txt, is_ok=is_bet_ok)
         item["transfer_text"] = single_transfer_txt
         item["retained_text"] = single_retained_txt
@@ -2454,7 +2456,7 @@ class TelegramBotService:
         if filter_return_msg:
             receipt_text = f"{receipt_text}\n{filter_return_msg}"
 
-        if has_forwarded_excess:
+        if need_wait_contractor:
             self.pending_client_receipts.append({
                 "chat_id": chat_id_str,
                 "receipt_text": receipt_text,
@@ -2474,7 +2476,11 @@ class TelegramBotService:
             else:
                 self.send_telegram_message(chat_id_str, receipt_text, track_for_cleanup=True, tag="receipt")
             self.notify_shareholders_retained(single_retained_txt, msg_idx=msg_idx)
-            self.log(f"Khách {sender_label}: {text} (Đã duyệt tin #{pending_id} -> Giữ lại 100%, đã nhắn Ok tin {msg_idx})", "SUCCESS")
+            if has_forwarded_excess:
+                self.pending_recipient_acks = None
+                self.log(f"Khách {sender_label}: {text} (Đã duyệt tin #{pending_id} -> Đã chuyển thầu {target_recipient} [Auto nhận], đã nhắn ngay Ok tin {msg_idx})", "SUCCESS")
+            else:
+                self.log(f"Khách {sender_label}: {text} (Đã duyệt tin #{pending_id} -> Giữ lại 100%, đã nhắn Ok tin {msg_idx})", "SUCCESS")
 
         # 6. Đánh dấu đã duyệt
         item["status"] = "approved"
@@ -4306,12 +4312,14 @@ class TelegramBotService:
         # Lưu nội dung cân chuyển và giữ lại vào chi tiết tin khách
         single_transfer_txt = self.balancer.format_transfer_message(excess, include_header=False) if excess_count > 0 else ""
         single_retained_txt = self.balancer.calculate_retained_from_single_bet(parsed, excess)
-        is_bet_ok = not has_forwarded_excess
+        wait_contractor_ack = bool(self.config.get("check_recipient_ack", True))
+        need_wait_contractor = has_forwarded_excess and wait_contractor_ack
+        is_bet_ok = not need_wait_contractor
         self.update_last_bet_transfer(chat_id_str, transfer_text=single_transfer_txt, retain_text=single_retained_txt, is_ok=is_bet_ok)
 
         # 5. Phản hồi xác nhận cho khách (nếu bật):
-        # - Nếu cược thừa ĐÃ CHUYỂN cho Chủ thầu: Bot chờ Chủ thầu Ok thì mới nhắn Ok lại cho khách!
-        # - Nếu KHÔNG CÓ cược thừa (giữ lại 100%): Nhắn Ok tin X cho khách ngay lập tức.
+        # - Nếu cược thừa ĐÃ CHUYỂN cho Chủ thầu VÀ đang bật chờ thầu Ok (check_recipient_ack=True): Bot chờ Chủ thầu Ok mới nhắn Ok cho khách.
+        # - Nếu tắt check_recipient_ack (chủ thầu auto nhận hết) HOẶC giữ lại 100%: Nhắn Ok tin X cho khách ngay lập tức.
         if self.config.get("auto_reply_client", True):
             is_contractor_sender = False
             target_rec = str(self.config.get("target_recipient", "")).strip().lstrip("@").lower()
@@ -4327,7 +4335,7 @@ class TelegramBotService:
                 receipt_text = format_ok_receipt(parsed, msg_idx)
             if filter_return_msg:
                 receipt_text = f"{receipt_text}\n{filter_return_msg}"
-            if has_forwarded_excess:
+            if need_wait_contractor:
                 self.pending_client_receipts.append({
                     "chat_id": chat_id_str,
                     "receipt_text": receipt_text,
@@ -4347,9 +4355,15 @@ class TelegramBotService:
                 else:
                     self.send_telegram_message(chat_id_str, receipt_text, track_for_cleanup=True, tag="receipt")
                 self.notify_shareholders_retained(single_retained_txt, msg_idx=msg_idx)
-                self.log(f"Khách {sender_label}: {text} (Giữ lại 100% -> Đã nhắn lại Ok tin {msg_idx})", "INFO")
+                if has_forwarded_excess:
+                    self.pending_recipient_acks = None
+                    self.log(f"Khách {sender_label}: {text} (Đã chuyển thầu {target_recipient} [Auto nhận] -> Đã nhắn ngay Ok tin {msg_idx})", "INFO")
+                else:
+                    self.log(f"Khách {sender_label}: {text} (Giữ lại 100% -> Đã nhắn lại Ok tin {msg_idx})", "INFO")
         else:
-            if not has_forwarded_excess:
+            if not need_wait_contractor:
+                if has_forwarded_excess:
+                    self.pending_recipient_acks = None
                 self.notify_shareholders_retained(single_retained_txt, msg_idx=msg_idx)
             self.log(f"Khách {sender_label}: {text}", "INFO")
 
