@@ -97,14 +97,16 @@ def serve_mini_index():
 def serve_mini_asset(filename):
     return send_from_directory(MINI_APP_DIR, filename)
 
-# Cho phép CORS cho frontend localhost/lk và LAN IP
+CORS_ALLOW_HEADERS = "Content-Type, Authorization, X-Admin-Password, X-API-Key, Accept, Origin, X-Requested-With"
+
+# Cho phép CORS cho frontend localhost/lk, GitHub Pages và LAN IP
 @app.before_request
 def handle_preflight():
     if request.method == "OPTIONS":
         res = app.make_default_options_response()
         res.headers["Access-Control-Allow-Origin"] = "*"
         res.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS, PUT, DELETE"
-        res.headers["Access-Control-Allow-Headers"] = "*"
+        res.headers["Access-Control-Allow-Headers"] = CORS_ALLOW_HEADERS
         res.headers["Access-Control-Allow-Private-Network"] = "true"
         return res
 
@@ -112,7 +114,7 @@ def handle_preflight():
 def add_cors_headers(response):
     response.headers["Access-Control-Allow-Origin"] = "*"
     response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS, PUT, DELETE"
-    response.headers["Access-Control-Allow-Headers"] = "*"
+    response.headers["Access-Control-Allow-Headers"] = CORS_ALLOW_HEADERS
     response.headers["Access-Control-Allow-Private-Network"] = "true"
     return response
 
@@ -182,7 +184,6 @@ def verify_password():
 
 
 @app.route("/api/bot/change_password", methods=["POST"])
-@require_admin(lambda: bot_service)
 def change_password():
     data = request.json or {}
     old_pwd = str(data.get("old_password", "")).strip()
@@ -197,7 +198,11 @@ def change_password():
     bot_service.config["admin_password"] = new_pwd
     bot_service.save_config()
     bot_service.log("Đã đổi mật khẩu quản trị hệ thống thành công", "SUCCESS")
-    return jsonify({"success": True, "message": "Đã đổi mật khẩu quản trị thành công!"})
+    return jsonify({
+        "success": True,
+        "token": generate_admin_token(new_pwd),
+        "message": "Đã đổi mật khẩu quản trị thành công!"
+    })
 
 
 @app.route("/api/bot/config", methods=["POST"])
