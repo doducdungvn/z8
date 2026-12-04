@@ -7751,9 +7751,11 @@ function resetTable() {
                 <input type="checkbox" id="tgChkAutoSettle1835Board" onchange="toggleTgAutoSettle1835(this.checked)" checked class="form-checkbox text-amber-600 rounded-xs w-3.5 h-3.5 cursor-pointer">
                 <span>Tự chốt 18h35</span>
               </label>
-              <div class="flex items-center gap-1 bg-white dark:bg-dark-800 border border-slate-300 dark:border-slate-600 rounded-xs px-1.5 py-0.5" title="Chọn ngày để thực hiện Chốt tiền, Báo Cáo hoặc xem KQXS">
+              <div class="relative flex items-center gap-1.5 bg-white dark:bg-dark-800 border border-slate-300 dark:border-slate-600 rounded-xs px-2 py-1 cursor-pointer select-none" title="Chọn ngày để thực hiện Chốt tiền, Báo Cáo hoặc xem KQXS" onclick="const d=document.getElementById('tgActionDate'); if(d){ if(d.showPicker) d.showPicker(); else d.focus(); }">
                 <span class="text-[11px] text-slate-500 dark:text-slate-400 font-semibold flex items-center gap-1"><i class="fa-regular fa-calendar-days text-sky-600"></i> Ngày:</span>
-                <input type="date" id="tgActionDate" class="bg-transparent text-xs font-mono font-bold text-slate-800 dark:text-slate-200 outline-none border-none cursor-pointer">
+                <span id="tgActionDateDisplay" class="text-xs font-mono font-bold text-slate-800 dark:text-slate-200">--/--/----</span>
+                <i class="fa-solid fa-caret-down text-[10px] text-slate-400"></i>
+                <input type="date" id="tgActionDate" class="opacity-0 absolute inset-0 w-full h-full cursor-pointer" style="pointer-events:auto;">
               </div>
               <button type="button" id="btnTgSettleMoney" class="px-2.5 py-1 bg-amber-600 hover:bg-amber-500 text-white rounded-xs font-bold border border-amber-700 flex items-center gap-1.5 text-xs cursor-pointer shadow-2xs" title="Tự động tính toán và gửi tin nhắn chốt tiền theo ngày đã chọn">
                 <i class="fa-solid fa-bullseye text-white"></i> 🎯 Chốt tiền
@@ -11158,8 +11160,29 @@ function resetTable() {
           } catch (e) {}
           alert("Lưu cấu hình Telegram Bot & Giờ tự động xóa thành công!" + limitWarn);
           checkTgBotStatus();
+        } else if (res.status === 401) {
+          const rePwd = prompt("Phiên quản trị cần xác thực lại mật khẩu Admin để lưu cấu hình:");
+          if (rePwd && rePwd.trim()) {
+            const loginRes = await callBotApi("/api/bot/verify_password", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ password: rePwd.trim() })
+            });
+            const loginData = await loginRes.json().catch(() => ({}));
+            if (loginRes.ok && loginData.success) {
+              localStorage.setItem('tg_admin_password_cache', rePwd.trim());
+              if (loginData.token) localStorage.setItem('tg_bot_admin_token', loginData.token);
+              return saveTgBotConfig();
+            }
+          }
+          alert("Chưa xác thực mật khẩu quản trị (HTTP 401). Vui lòng nhập đúng mật khẩu Admin rồi thử lại!");
         } else {
-          alert("Lỗi khi lưu cấu hình.");
+          let errDetail = "";
+          try {
+            const ed = await res.json();
+            if (ed && ed.error) errDetail = "\nChi tiết: " + ed.error;
+          } catch (_) {}
+          alert("Lỗi khi lưu cấu hình (HTTP " + res.status + ")." + errDetail);
         }
       } catch (err) {
         alert("Không kết nối được Backend Telegram Bot (" + TG_BOT_API + "). Hãy kiểm tra lại kết nối mạng hoặc dịch vụ Render!");
@@ -13060,11 +13083,18 @@ function resetTable() {
         try {
           const res = await callBotApi("/api/bot/change_password", {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: {
+              "Content-Type": "application/json",
+              "X-Admin-Password": oldP.trim()
+            },
             body: JSON.stringify({ old_password: oldP.trim(), new_password: newP.trim() })
           });
           const data = await res.json();
           if (data && data.success) {
+            localStorage.setItem('tg_admin_password_cache', newP.trim());
+            if (data.token) {
+              localStorage.setItem('tg_bot_admin_token', data.token);
+            }
             alert("🔑 ĐÃ ĐỔI MẬT KHẨU QUẢN TRỊ THÀNH CÔNG!\nHãy ghi nhớ mật khẩu mới này.");
           } else {
             alert("❌ Lỗi: " + (data.error || "Không thể đổi mật khẩu"));
@@ -13911,9 +13941,35 @@ function resetTable() {
         return dateStr;
       }
 
+      function syncTgActionDateDisplay(val) {
+        const disp = document.getElementById('tgActionDateDisplay');
+        const inp = document.getElementById('tgActionDate');
+        const v = val || (inp && inp.value) || ((typeof getVnTodayStr === 'function') ? getVnTodayStr() : new Date().toISOString().split('T')[0]);
+        if (disp) disp.textContent = formatTgDateDisplay(v) || '--/--/----';
+      }
+
+      // Hook thuộc tính .value của #tgActionDate để mọi nơi gán ngày đều tự hiển thị chuẩn DD/MM/YYYY
+      (function hookTgActionDateDisplay() {
+        const inp = document.getElementById('tgActionDate');
+        if (!inp) return;
+        const desc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+        if (desc && desc.set && desc.get) {
+          Object.defineProperty(inp, 'value', {
+            get() { return desc.get.call(this); },
+            set(v) {
+              desc.set.call(this, v);
+              syncTgActionDateDisplay(v);
+            },
+            configurable: true
+          });
+        }
+        syncTgActionDateDisplay(inp.value);
+      })();
+
       // Khi người dùng chọn một ngày khác: đồng bộ cả 2 ô ngày và tự động nạp bảng cược của ngày đó
       document.getElementById('tgActionDate')?.addEventListener('change', (e) => {
         const targetDate = e.target.value;
+        syncTgActionDateDisplay(targetDate);
         if (targetDate) {
           if (typeof switchTgInboxDate === 'function') {
             switchTgInboxDate('custom', targetDate);
