@@ -7598,10 +7598,12 @@ function resetTable() {
                     <i class="fa-solid fa-envelope-open-text text-sky-600 text-[11px]"></i>
                     <span class="whitespace-nowrap">Hộp Thư (<span id="tgCountClientMsgs">0</span>)</span>
                   </span>
-                  <!-- Ô Chọn Ngày (Gọn gàng, vừa khít, không bị xuống dòng) -->
-                  <div class="flex items-center gap-1 bg-slate-100 dark:bg-dark-900 px-1.5 py-0.5 rounded-xs border border-slate-300 dark:border-slate-600 text-xs shrink-0" title="Chọn ngày xem tin cược &amp; đối soát">
+                  <!-- Ô Chọn Ngày (Gọn gàng, vừa khít, luôn hiển thị chuẩn DD/MM/YYYY) -->
+                  <div class="relative flex items-center gap-1 bg-slate-100 dark:bg-dark-900 px-1.5 py-0.5 rounded-xs border border-slate-300 dark:border-slate-600 text-xs shrink-0 cursor-pointer" title="Chọn ngày xem tin cược &amp; đối soát" onclick="const d=document.getElementById('tgInboxCustomDatePicker'); if(d){ if(d.showPicker) d.showPicker(); else d.focus(); }">
                     <i class="fa-regular fa-calendar-days text-sky-600 text-[10px]"></i>
-                    <input type="date" id="tgInboxCustomDatePicker" onchange="switchTgInboxDate('custom', this.value)" class="bg-transparent border-none text-[10.5px] sm:text-[11px] font-mono font-bold text-slate-700 dark:text-slate-200 cursor-pointer outline-none p-0 min-w-[115px] sm:min-w-[125px] w-auto">
+                    <span id="tgInboxCustomDatePickerDisplay" class="text-[10.5px] sm:text-[11px] font-mono font-bold text-slate-700 dark:text-slate-200">--/--/----</span>
+                    <i class="fa-solid fa-caret-down text-[9px] text-slate-400"></i>
+                    <input type="date" id="tgInboxCustomDatePicker" onchange="switchTgInboxDate('custom', this.value)" class="opacity-0 absolute inset-0 w-full h-full cursor-pointer">
                   </div>
 
                   <!-- Nút Làm Mới (Chỉ Biểu Tượng) ngay sau khung chọn ngày: quay lại trạng thái Live mới nhất -->
@@ -7687,10 +7689,12 @@ function resetTable() {
                   </button>
                 </div>
 
-                <!-- Ở cuối là Chọn ngày tháng để nhảy đến tin đầu tiên của ngày -->
-                <div class="flex items-center gap-1 bg-slate-100 dark:bg-dark-900 px-1.5 py-0.5 rounded-xs border border-slate-300 dark:border-slate-600 text-xs shrink-0" title="Chọn ngày để nhảy đến tin nhắn đầu tiên của ngày được chọn">
+                <!-- Ở cuối là Chọn ngày tháng để nhảy đến tin đầu tiên của ngày (luôn hiển thị chuẩn DD/MM/YYYY) -->
+                <div class="relative flex items-center gap-1 bg-slate-100 dark:bg-dark-900 px-1.5 py-0.5 rounded-xs border border-slate-300 dark:border-slate-600 text-xs shrink-0 cursor-pointer" title="Chọn ngày để nhảy đến tin nhắn đầu tiên của ngày được chọn" onclick="const d=document.getElementById('tgChatDatePicker'); if(d){ if(d.showPicker) d.showPicker(); else d.focus(); }">
                   <i class="fa-regular fa-calendar-days text-sky-600 text-[10px]"></i>
-                  <input type="date" id="tgChatDatePicker" onchange="jumpTgChatToDate(this.value)" class="bg-transparent border-none text-[10.5px] sm:text-[11px] font-mono font-bold text-slate-700 dark:text-slate-200 cursor-pointer outline-none p-0 min-w-[115px] sm:min-w-[125px] w-auto">
+                  <span id="tgChatDatePickerDisplay" class="text-[10.5px] sm:text-[11px] font-mono font-bold text-slate-700 dark:text-slate-200">--/--/----</span>
+                  <i class="fa-solid fa-caret-down text-[9px] text-slate-400"></i>
+                  <input type="date" id="tgChatDatePicker" onchange="jumpTgChatToDate(this.value)" class="opacity-0 absolute inset-0 w-full h-full cursor-pointer">
                 </div>
               </div>
 
@@ -13974,22 +13978,35 @@ function resetTable() {
         if (disp) disp.textContent = formatTgDateDisplay(v) || '--/--/----';
       }
 
-      // Hook thuộc tính .value của #tgActionDate để mọi nơi gán ngày đều tự hiển thị chuẩn DD/MM/YYYY
-      (function hookTgActionDateDisplay() {
-        const inp = document.getElementById('tgActionDate');
-        if (!inp) return;
+      // Hook thuộc tính .value cho TẤT CẢ các ô chọn ngày trong Bot để luôn hiển thị chuẩn DD/MM/YYYY
+      (function hookAllTgDatePickers() {
         const desc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
-        if (desc && desc.set && desc.get) {
-          Object.defineProperty(inp, 'value', {
-            get() { return desc.get.call(this); },
-            set(v) {
-              desc.set.call(this, v);
-              syncTgActionDateDisplay(v);
-            },
-            configurable: true
-          });
-        }
-        syncTgActionDateDisplay(inp.value);
+        const pairs = [
+          ['tgActionDate', 'tgActionDateDisplay'],
+          ['tgInboxCustomDatePicker', 'tgInboxCustomDatePickerDisplay'],
+          ['tgChatDatePicker', 'tgChatDatePickerDisplay']
+        ];
+        const fallbackToday = (typeof getVnTodayStr === 'function') ? getVnTodayStr() : new Date().toISOString().split('T')[0];
+        pairs.forEach(([inpId, dispId]) => {
+          const inp = document.getElementById(inpId);
+          const disp = document.getElementById(dispId);
+          if (!inp || !disp) return;
+          const updateDisp = (v) => {
+            disp.textContent = formatTgDateDisplay(v || inp.value || fallbackToday) || '--/--/----';
+          };
+          if (desc && desc.set && desc.get) {
+            Object.defineProperty(inp, 'value', {
+              get() { return desc.get.call(this); },
+              set(v) {
+                desc.set.call(this, v);
+                updateDisp(v);
+              },
+              configurable: true
+            });
+          }
+          inp.addEventListener('change', (ev) => updateDisp(ev.target.value));
+          updateDisp(inp.value);
+        });
       })();
 
       // Khi người dùng chọn một ngày khác: đồng bộ cả 2 ô ngày và tự động nạp bảng cược của ngày đó
