@@ -329,9 +329,27 @@
       updateStatusUI();
     }
 
-    function toggleTokenView() {
+    let _miniTokenHideTimer = null;
+    async function toggleTokenView() {
       const el = document.getElementById('inputBotToken');
-      el.type = el.type === 'password' ? 'text' : 'password';
+      if (el.type !== 'password') {
+        el.type = 'password';
+        if (_miniTokenHideTimer) { clearTimeout(_miniTokenHideTimer); _miniTokenHideTimer = null; }
+        return;
+      }
+      const pwd = prompt('🔒 Nhập mật khẩu quản trị để xem Telegram Bot Token:');
+      if (!pwd || !pwd.trim()) return;
+      const r = await apiFetch('/api/bot/verify_password', {
+        method: 'POST',
+        body: JSON.stringify({ password: pwd.trim() })
+      });
+      if (!r.ok || !r.data || !r.data.success) {
+        setLog('✕ Sai mật khẩu quản trị! Không thể xem Token.', 'err');
+        return;
+      }
+      el.type = 'text';
+      if (_miniTokenHideTimer) clearTimeout(_miniTokenHideTimer);
+      _miniTokenHideTimer = setTimeout(() => { el.type = 'password'; }, 30000);
     }
 
     async function testToken() {
