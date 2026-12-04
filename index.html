@@ -9498,13 +9498,26 @@ function resetTable() {
       if (chk1) chk1.checked = val;
       if (chk2) chk2.checked = val;
       try {
-        await callBotApi("/api/bot/config", {
+        const res = await callBotApi("/api/bot/config", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ auto_fetch_kqxs_daily: val })
         });
+        if (!res.ok) {
+          if (chk1) chk1.checked = !val;
+          if (chk2) chk2.checked = !val;
+          const errData = await res.json().catch(() => ({}));
+          if (res.status === 401) {
+            alert("Chưa xác thực mật khẩu quản trị nên không lưu được trạng thái Tự chốt 18h35! Vui lòng mở khóa mật khẩu ở mục Máy chủ trước.");
+          } else {
+            alert("Không lưu được cài đặt Tự chốt 18h35: " + (errData.error || ("HTTP " + res.status)));
+          }
+        }
       } catch (e) {
+        if (chk1) chk1.checked = !val;
+        if (chk2) chk2.checked = !val;
         console.warn("Lỗi lưu cài đặt tự động chốt 18h35:", e);
+        alert("Lỗi kết nối khi lưu cài đặt Tự chốt 18h35: " + e.message);
       }
     }
     window.toggleTgAutoSettle1835 = toggleTgAutoSettle1835;
@@ -12857,6 +12870,10 @@ function resetTable() {
         const data = await res.json();
         if (data && data.success) {
           sessionStorage.setItem('tg_admin_unlocked', 'true');
+          localStorage.setItem('tg_admin_password_cache', pwd);
+          if (data.token) {
+            localStorage.setItem('tg_bot_admin_token', data.token);
+          }
           document.getElementById('tgModalLockScreen')?.classList.add('hidden');
           document.getElementById('tgModalBodyContainer')?.classList.remove('hidden');
           document.getElementById('tgHeaderAdminControls')?.classList.remove('hidden');
