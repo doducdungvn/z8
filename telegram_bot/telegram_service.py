@@ -4959,14 +4959,10 @@ class TelegramBotService:
             old_date = self.current_date
             self.log(f"⏰ [12H ĐÊM - SANG NGÀY MỚI {today_str}] Tự động reset toàn bộ các con số thống kê về 0...", "INFO")
 
-            # Lưu archive và tự động gửi backup dữ liệu ngày cũ về Telegram Chủ bot
+            # Lưu archive nếu ngày cũ còn dữ liệu chưa lưu
             has_old_data = bool(self.client_bets or (hasattr(self, "balancer") and self.balancer.step_count > 0) or getattr(self, "pending_bets", []))
             if has_old_data and not getattr(self, "is_settled_today", False):
                 self.save_daily_archive(old_date)
-            try:
-                self.create_and_send_backup_zip()
-            except Exception as bkp_err:
-                self.log(f"Lỗi gửi backup tự động nửa đêm: {bkp_err}", "WARN")
 
             # Reset sạch sẽ đón ngày mới
             self.balancer.reset_board()
@@ -5027,6 +5023,20 @@ class TelegramBotService:
         # BẮT ĐẦU TỪ LÚC 18h35 TRỞ ĐI (18:35 đến 23:59):
         is_settle_time = (now.hour == 18 and now.minute >= 35) or (now.hour > 18)
         if not is_settle_time:
+            return
+
+        # KHÔNG CÓ DỮ LIỆU CƯỢC TRONG NGÀY THÌ TUYỆT ĐỐI KHÔNG CHỐT (KỂ CẢ ĐANG BẬT TỰ CHỐT 18H35)
+        has_client_data = any(
+            bool(c.get("de") or c.get("lo") or c.get("bacang") or c.get("xien") or any(not h.get("voided", False) for h in c.get("history", [])))
+            for c in (self.client_bets or {}).values()
+        )
+        has_board_data = bool(
+            getattr(self.balancer, "de_sums", None)
+            or getattr(self.balancer, "lo_sums", None)
+            or getattr(self.balancer, "bacang_sums", None)
+            or getattr(self.balancer, "xien_bets", None)
+        )
+        if not has_client_data and not has_board_data:
             return
 
         # TỪ 18h35 TRỞ ĐI: CỨ MỖI 60 GIÂY THỰC HIỆN LẤY KẾT QUẢ VÀ CHỐT TIỀN:
