@@ -13104,20 +13104,46 @@ function resetTable() {
         }
       });
 
-      // Nút Ẩn/Hiện Token
-      function toggleBotTokenVisibility() {
+      // Nút Ẩn/Hiện Token (Bắt buộc xác thực mật khẩu quản trị trước khi hiện)
+      let _tgTokenAutoHideTimer = null;
+      async function toggleBotTokenVisibility() {
         const inp = document.getElementById('tgInputBotToken');
         const icon = document.getElementById('tgIconTokenEye') || document.querySelector('#btnToggleTokenVisibility i');
         if (!inp) return;
         const isPassword = (inp.type === 'password');
-        inp.type = isPassword ? 'text' : 'password';
-        if (icon) {
-          if (isPassword) {
-            icon.className = 'fa-solid fa-eye-slash text-sky-600';
-          } else {
-            icon.className = 'fa-solid fa-eye';
-          }
+        if (!isPassword) {
+          inp.type = 'password';
+          if (icon) icon.className = 'fa-solid fa-eye';
+          if (_tgTokenAutoHideTimer) { clearTimeout(_tgTokenAutoHideTimer); _tgTokenAutoHideTimer = null; }
+          return;
         }
+        const pwd = prompt("🔒 Nhập mật khẩu quản trị để xem Telegram Bot Token:");
+        if (!pwd || !pwd.trim()) return;
+        try {
+          const res = await callBotApi("/api/bot/verify_password", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ password: pwd.trim() }),
+            timeout: 6000
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || !data.success) {
+            alert("❌ Mật khẩu quản trị không chính xác! Không thể hiển thị Token.");
+            return;
+          }
+          localStorage.setItem('tg_admin_password_cache', pwd.trim());
+          if (data.token) localStorage.setItem('tg_bot_admin_token', data.token);
+        } catch (e) {
+          alert("❌ Không thể xác thực mật khẩu với máy chủ: " + e.message);
+          return;
+        }
+        inp.type = 'text';
+        if (icon) icon.className = 'fa-solid fa-eye-slash text-sky-600';
+        if (_tgTokenAutoHideTimer) clearTimeout(_tgTokenAutoHideTimer);
+        _tgTokenAutoHideTimer = setTimeout(() => {
+          inp.type = 'password';
+          if (icon) icon.className = 'fa-solid fa-eye';
+        }, 30000);
       }
       window.toggleBotTokenVisibility = toggleBotTokenVisibility;
 
