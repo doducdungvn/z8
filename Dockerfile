@@ -1,9 +1,9 @@
 # zLo — Dual-Channel Bot Server (Zalo Web + Telegram) for Render Cloud
 FROM python:3.11-slim
 
-# Cài đặt Node.js 20 LTS cho Zalo Web Bridge (zca-js)
+# Cài đặt Node.js 20 LTS cho Zalo Web Bridge (zca-js) & font tiếng Việt cho ảnh KQXS
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    curl ca-certificates gnupg \
+    curl ca-certificates gnupg fonts-dejavu-core \
     && curl -fsSL https://deb.nodesource.com/setup_20.x | bash - \
     && apt-get install -y --no-install-recommends nodejs \
     && rm -rf /var/lib/apt/lists/*
