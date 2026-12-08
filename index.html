@@ -8647,7 +8647,8 @@ function resetTable() {
           const cleanEndpoint = endpoint.startsWith('/') ? endpoint : '/' + endpoint;
           const url = cleanBase + cleanEndpoint;
           const controller = new AbortController();
-          const timeoutMs = (options && options.timeout) || 6000;
+          const defaultTimeout = cleanBase.includes('onrender.com') ? 35000 : 6000;
+          const timeoutMs = (options && options.timeout) || defaultTimeout;
           const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
           const fetchOpts = { ...options, signal: options.signal || controller.signal };
           fetchOpts.headers = { ...(fetchOpts.headers || {}) };
