@@ -43,6 +43,12 @@ from lottery_engine import (
     format_price_config_summary,
     format_retain_config_summary
 )
+from zalo_connector import (
+    ZaloBridgeConnector,
+    is_zalo_target,
+    format_zalo_chat_id,
+    strip_html_for_zalo,
+)
 
 CONFIG_PATH = os.path.join(os.path.dirname(__file__), "config.json")
 LOG_PATH = os.path.join(os.path.dirname(__file__), "bot_activity.log")
@@ -67,6 +73,7 @@ class TelegramBotService:
         self.last_cleanup_ts = 0
         self.last_bet_timestamp = None
         self.shareholder_msg_counter = 0
+        self.zalo = ZaloBridgeConnector()
         self.balancer = BoardBalancer(self.config.get("retain_config", {}))
         self.is_running = False
         self.polling_thread = None
@@ -121,6 +128,7 @@ class TelegramBotService:
                         cfg["authenticated_admins"] = []
                     if "shareholders" not in cfg or not isinstance(cfg.get("shareholders"), list):
                         cfg["shareholders"] = []
+                    cfg.setdefault("zalo_enabled", True)
                     if "forward_contractor_to_owner" not in cfg:
                         cfg["forward_contractor_to_owner"] = False
                     if "forward_client_to_owner" not in cfg:
@@ -201,7 +209,8 @@ class TelegramBotService:
             },
             "admin_password": "123456",
             "authenticated_admins": [],
-            "shareholders": []
+            "shareholders": [],
+            "zalo_enabled": True
         }
         self.save_config(default_cfg)
         return default_cfg
@@ -1661,6 +1670,10 @@ class TelegramBotService:
         if not raw:
             return "", "Chưa nhập thông tin người nhận."
 
+        # Kênh Zalo Web: zalo:<uid> (cá nhân) hoặc zalog:<gid> (nhóm)
+        if is_zalo_target(raw):
+            return raw, ""
+
         # Nếu là số điện thoại (bắt đầu bằng +84 hoặc 0 và có từ 9 chữ số)
         cleaned_num = raw.replace(" ", "").replace("-", "")
         if (cleaned_num.startswith("+84") and len(cleaned_num) >= 11) or (cleaned_num.startswith("0") and len(cleaned_num) >= 10):
@@ -1848,10 +1861,6 @@ class TelegramBotService:
             self.log(f"⚠️ Bot đang TẮT: Đã chặn gửi tin nhắn tới {recipient}.", "WARN")
             return False, "Bot đang ở trạng thái TẮT (Chưa bấm Bật Bot trên Web)"
 
-        token = self.config.get("bot_token", "").strip()
-        if not token:
-            return False, "Chưa nhập Bot Token."
-
         if is_owner_target:
             chat_id = owner_id
         else:
@@ -1859,6 +1868,28 @@ class TelegramBotService:
             if not chat_id:
                 self.log(f"Lỗi gửi tin tới {recipient}: {err}", "WARN")
                 return False, err
+
+        # ========== KÊNH ZALO WEB (SONG SONG VỚI TELEGRAM) ==========
+        if is_zalo_target(chat_id) or is_zalo_target(rec_str):
+            z_target = chat_id if is_zalo_target(chat_id) else rec_str
+            if not self.config.get("zalo_enabled", True) and not force:
+                return False, "Kênh Zalo Web đang bị tắt trong cấu hình."
+            ok, err = self.zalo.send_message(z_target, text)
+            if not ok:
+                self.log(f"Lỗi gửi Zalo tới {z_target}: {err}", "WARN")
+                return False, err
+            try:
+                self.record_chat_message(str(z_target), "out", strip_html_for_zalo(text), sender_name="Bot (Zalo)", tag=tag)
+            except Exception:
+                pass
+            if not is_owner_target:
+                self._mirror_to_owner("out", str(z_target), strip_html_for_zalo(text), tag=tag)
+            return True, ""
+
+        # ========== KÊNH TELEGRAM BOT API ==========
+        token = self.config.get("bot_token", "").strip()
+        if not token:
+            return False, "Chưa nhập Bot Token."
 
         url = f"https://api.telegram.org/bot{token}/sendMessage"
         payload = {
@@ -5228,15 +5259,72 @@ class TelegramBotService:
             except Exception:
                 pass
 
+    def handle_zalo_incoming(self, payload: dict) -> dict:
+        """Nhận tin nhắn đến từ Zalo Web Bridge và đưa vào luồng xử lý chung song song với Telegram."""
+        if not self.config.get("zalo_enabled", True):
+            return {"success": False, "ignored": True, "reason": "zalo_disabled"}
+        if not isinstance(payload, dict):
+            return {"success": False, "error": "Invalid payload"}
+
+        thread_id = str(payload.get("thread_id", "")).strip()
+        thread_type = str(payload.get("thread_type", "user")).strip().lower()
+        sender_uid = str(payload.get("sender_uid") or thread_id).strip()
+        sender_name = str(payload.get("sender_name") or sender_uid).strip()
+        text = str(payload.get("text") or "").strip()
+        reply_text = str(payload.get("reply_text") or "").strip()
+        msg_id = payload.get("message_id") or int(time.time() * 1000)
+
+        if not thread_id or not text:
+            return {"success": False, "ignored": True, "reason": "empty"}
+
+        zalo_chat_id = format_zalo_chat_id(thread_id, thread_type)
+        zalo_from_id = format_zalo_chat_id(sender_uid, "user")
+        display_label = f"[Zalo] {sender_name}" if not sender_name.startswith("[Zalo]") else sender_name
+
+        # Chuẩn hóa sang cùng cấu trúc message của handle_incoming_message để dùng chung toàn bộ parser/balancer/hạn mức/cổ đông
+        normalized_msg = {
+            "message_id": msg_id,
+            "channel": "zalo",
+            "chat": {
+                "id": zalo_chat_id,
+                "first_name": display_label,
+                "username": zalo_chat_id,
+                "type": "group" if thread_type == "group" else "private",
+            },
+            "from": {
+                "id": zalo_from_id,
+                "first_name": display_label,
+                "username": zalo_chat_id,
+            },
+            "text": text,
+        }
+        if reply_text:
+            normalized_msg["reply_to_message"] = {"text": reply_text, "message_id": 0}
+
+        try:
+            self.handle_incoming_message(normalized_msg)
+            return {"success": True, "chat_id": zalo_chat_id}
+        except Exception as e:
+            self.log(f"❌ Lỗi xử lý tin nhắn Zalo từ {zalo_chat_id}: {e}", "ERROR")
+            return {"success": False, "error": str(e)}
+
     def start(self) -> dict:
-        """Bật bot chạy chế độ tự động (auto)"""
+        """Bật bot chạy chế độ tự động (auto) — hỗ trợ chạy song song Telegram + Zalo Web"""
         self.config["bot_mode"] = "auto"
         self.save_config()
-        self.log("Bot đã BẬT (Chế độ Tự Động): Tự động nhận cược, cân chuyển và Ok lại cho khách.", "SUCCESS")
 
-        check = self.check_bot_token()
-        if not check.get("valid"):
-            return {"status": "error", "message": check.get("error")}
+        has_tg_token = bool(self.config.get("bot_token", "").strip())
+        tg_check = self.check_bot_token() if has_tg_token else {"valid": False, "error": "Chưa nhập Telegram Bot Token"}
+        zalo_enabled = bool(self.config.get("zalo_enabled", True))
+        zalo_st = self.zalo.get_status(auto_start=zalo_enabled) if zalo_enabled else {"connected": False}
+
+        if not tg_check.get("valid") and not zalo_st.get("connected"):
+            if zalo_enabled:
+                # Vẫn bật chế độ auto để sẵn sàng nhận Zalo ngay khi người dùng quét QR
+                self.is_running = True
+                self.log("Bot zLo đã BẬT (chờ đăng nhập Zalo Web QR hoặc nhập Telegram Token).", "INFO")
+            else:
+                return {"status": "error", "message": tg_check.get("error") or "Chưa cấu hình Telegram Token hoặc Zalo Web."}
 
         if not hasattr(self, "scheduler_thread") or not (self.scheduler_thread and self.scheduler_thread.is_alive()):
             self.scheduler_thread = threading.Thread(target=self._run_scheduler, daemon=True)
@@ -5246,13 +5334,28 @@ class TelegramBotService:
             self.keepalive_thread = threading.Thread(target=self._run_keep_alive, daemon=True)
             self.keepalive_thread.start()
 
-        if not self.is_running or not (self.polling_thread and self.polling_thread.is_alive()):
+        self.is_running = True
+        if tg_check.get("valid") and not (self.polling_thread and self.polling_thread.is_alive()):
             self._polling_generation = getattr(self, "_polling_generation", 0) + 1
-            self.is_running = True
             self.polling_thread = threading.Thread(target=self.poll_updates, daemon=True)
             self.polling_thread.start()
 
-        return {"status": "started", "bot_mode": "auto", "running": True, "info": check.get("info")}
+        active_channels = []
+        if tg_check.get("valid"):
+            active_channels.append("Telegram")
+        if zalo_st.get("connected"):
+            active_channels.append("Zalo Web")
+        ch_label = " + ".join(active_channels) if active_channels else "Sẵn sàng (chờ quét QR Zalo)"
+        self.log(f"Bot zLo đã BẬT (Chế độ Tự Động — Kênh: {ch_label}).", "SUCCESS")
+
+        return {
+            "status": "started",
+            "bot_mode": "auto",
+            "running": True,
+            "info": tg_check.get("info"),
+            "zalo_status": zalo_st,
+            "channels": active_channels,
+        }
 
     def stop(self) -> dict:
         """

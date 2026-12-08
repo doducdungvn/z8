@@ -85,6 +85,12 @@ def start_udp_beacon(port: int = 5005, beacon_port: int = 5006):
 app = Flask(__name__)
 
 MINI_APP_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "mini_app", "www"))
+ZLO_ROOT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+
+
+@app.route("/")
+def serve_root_index():
+    return send_from_directory(ZLO_ROOT_DIR, "index.html")
 
 
 @app.route("/mini")
@@ -155,6 +161,8 @@ def get_status():
         "settled_time": settle_st.get("settled_time", ""),
         "settle_status": settle_st,
         "local_ips": get_local_ip_addresses(),
+        "zalo_enabled": bool(bot_service.config.get("zalo_enabled", True)),
+        "zalo_status": bot_service.zalo.get_status(auto_start=False),
         "last_contractor_settlement": getattr(bot_service, "last_contractor_settlement", None)
     })
 
@@ -213,6 +221,8 @@ def update_config():
 
     if "bot_token" in data:
         current["bot_token"] = str(data["bot_token"]).strip()
+    if "zalo_enabled" in data:
+        current["zalo_enabled"] = bool(data["zalo_enabled"])
     if "allowed_senders" in data:
         current["allowed_senders"] = data["allowed_senders"]
     if "shareholders" in data:
@@ -1069,8 +1079,55 @@ def manage_shortcuts():
         return jsonify({"success": True, "count": count, "path": shortcuts_path})
 
 
+# ==================== KÊNH ZALO WEB (SONG SONG VỚI TELEGRAM) ====================
+@app.route("/api/zalo/status", methods=["GET"])
+def zalo_status():
+    auto_start = request.args.get("auto_start", "0") in ("1", "true", "yes")
+    st = bot_service.zalo.get_status(auto_start=auto_start)
+    st["zalo_enabled"] = bool(bot_service.config.get("zalo_enabled", True))
+    return jsonify(st)
+
+
+@app.route("/api/zalo/login_qr", methods=["POST"])
+@require_admin(lambda: bot_service)
+def zalo_login_qr():
+    res = bot_service.zalo.start_qr_login()
+    return jsonify(res), (200 if res.get("success") else 400)
+
+
+@app.route("/api/zalo/reconnect", methods=["POST"])
+@require_admin(lambda: bot_service)
+def zalo_reconnect():
+    res = bot_service.zalo.reconnect()
+    return jsonify(res), (200 if res.get("success") else 400)
+
+
+@app.route("/api/zalo/logout", methods=["POST"])
+@require_admin(lambda: bot_service)
+def zalo_logout():
+    res = bot_service.zalo.logout()
+    return jsonify(res)
+
+
+@app.route("/api/zalo/contacts", methods=["GET"])
+@require_admin(lambda: bot_service)
+def zalo_contacts():
+    res = bot_service.zalo.get_contacts()
+    return jsonify(res), (200 if res.get("success") else 400)
+
+
+@app.route("/api/zalo/incoming", methods=["POST"])
+def zalo_incoming():
+    # Chỉ nhận webhook nội bộ từ Node.js Zalo Bridge trên localhost
+    if request.remote_addr not in ("127.0.0.1", "::1", "localhost"):
+        return jsonify({"success": False, "error": "Forbidden"}), 403
+    data = request.json or {}
+    res = bot_service.handle_zalo_incoming(data)
+    return jsonify(res)
+
+
 if __name__ == "__main__":
-    if bot_service.config.get("bot_token") and bot_service.config.get("bot_mode", "auto") == "auto":
+    if (bot_service.config.get("bot_token") or bot_service.config.get("zalo_enabled", True)) and bot_service.config.get("bot_mode", "auto") == "auto":
         try:
             bot_service.start()
         except Exception as e:
@@ -1078,7 +1135,7 @@ if __name__ == "__main__":
     port = int(os.environ.get("PORT", 5005))
     local_ips = get_local_ip_addresses()
     print("=" * 64)
-    print("  ☆ Z8 TELEGRAM BOT SERVER - TỰ ĐỘNG PHÁT HIỆN MẠNG LAN ☆")
+    print("  ☆ zLo BOT SERVER (SONG SONG ZALO WEB + TELEGRAM) ☆")
     if local_ips:
         for ip in local_ips:
             print(f"  👉 ĐỊA CHỈ TRUY CẬP LAN: http://{ip}:{port}")

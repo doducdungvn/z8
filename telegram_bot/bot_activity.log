@@ -1,71 +1,8 @@
-[22:11:45 13/11] [SUCCESS] Bot đã BẬT (Chế độ Tự Động): Tự động nhận cược, cân chuyển và Ok lại cho khách.
-[22:11:46 13/11] [INFO] ⏰ [18h35+] Đến giờ chốt tiền tự động (22:11:46) -> Đang kiểm tra KQXS Miền Bắc...
-[22:11:46 13/11] [INFO] Bot Telegram bắt đầu lắng nghe tin cược...
-[22:11:46 13/11] [SUCCESS] 🎯 ĐÃ CÓ ĐẦY ĐỦ KQXS NGÀY 13/11/2026! Tiến hành tự động chốt tiền với khách & chủ thầu...
-[22:11:47 13/11] [SUCCESS] Đã gửi báo cáo tổng kết ngày 13/11/2026 tới chủ bảng (1023927138)
-[22:11:47 13/11] [SUCCESS] 💾 Đã lưu trữ an toàn toàn bộ dữ liệu cược & chốt tiền ngày 2026-11-13 để tra cứu đối soát.
-[22:11:47 13/11] [SUCCESS] 🎯 Đã chốt tiền thành công ngày 13/11/2026. Dữ liệu được bảo lưu và giữ nguyên trên màn hình đối soát đến 12h đêm.
-[22:11:47 13/11] [SUCCESS] ✅ ĐÃ TỰ ĐỘNG CHỐT TIỀN THÀNH CÔNG VÀ ĐƯA TẤT CẢ THỐNG KÊ VỀ 0 CHO NGÀY TIẾP THEO.
-[22:12:19 13/11] [INFO] 🗑️ [Tự động xóa lịch sử > 36 tiếng] Đã dọn file 2026-09-23.json (đã lưu được 1223.1 tiếng).
-[22:12:19 13/11] [INFO] 🗑️ [Dọn Hộp Thư] Đã xóa 2 tin cược cũ hơn 36 tiếng khỏi Hộp Thư.
-[22:12:29 13/11] [INFO] 🗑️ [Tự động xóa 36h] Đã xóa 15 tin nhắn cược trên Telegram.
-[22:12:50 13/11] [WARN] Xung đột getUpdates: Có tiến trình bot khác đang chạy trùng lặp.
-[22:14:16 13/11] [WARN] Xung đột getUpdates: Có tiến trình bot khác đang chạy trùng lặp.
-[22:14:28 13/11] [WARN] Bot đã TẮT (Chế độ Treo chờ duyệt): Vẫn quản lý tin nhắn nhưng không Ok khách, chờ Chủ bot duyệt.
-[22:14:29 13/11] [SUCCESS] Bot đã BẬT (Chế độ Tự Động): Tự động nhận cược, cân chuyển và Ok lại cho khách.
-[22:15:04 13/11] [WARN] Khách (@Zeng86): De tổng 7x100 (⛔ Hết giờ)
-[22:15:31 13/11] [WARN] Xung đột getUpdates: Có tiến trình bot khác đang chạy trùng lặp.
-[22:25:52 13/11] [SUCCESS] Bot đã BẬT (Chế độ Tự Động): Tự động nhận cược, cân chuyển và Ok lại cho khách.
-[22:25:53 13/11] [INFO] ⏰ [18h35+] Đến giờ chốt tiền tự động (22:25:53) -> Đang kiểm tra KQXS Miền Bắc...
-[22:25:53 13/11] [INFO] Bot Telegram bắt đầu lắng nghe tin cược...
-[22:25:53 13/11] [SUCCESS] 🎯 ĐÃ CÓ ĐẦY ĐỦ KQXS NGÀY 13/11/2026! Tiến hành tự động chốt tiền với khách & chủ thầu...
-[22:25:54 13/11] [SUCCESS] Đã gửi báo cáo tổng kết ngày 13/11/2026 tới chủ bảng (1023927138)
-[22:25:54 13/11] [SUCCESS] 💾 Đã lưu trữ an toàn toàn bộ dữ liệu cược & chốt tiền ngày 2026-11-13 để tra cứu đối soát.
-[22:25:54 13/11] [SUCCESS] 🎯 Đã chốt tiền thành công ngày 13/11/2026. Dữ liệu được bảo lưu và giữ nguyên trên màn hình đối soát đến 12h đêm.
-[22:25:54 13/11] [SUCCESS] ✅ ĐÃ TỰ ĐỘNG CHỐT TIỀN THÀNH CÔNG VÀ ĐƯA TẤT CẢ THỐNG KÊ VỀ 0 CHO NGÀY TIẾP THEO.
-[22:26:22 13/11] [WARN] Xung đột getUpdates: Có tiến trình bot khác đang chạy trùng lặp.
-[22:27:37 13/11] [WARN] Xung đột getUpdates: Có tiến trình bot khác đang chạy trùng lặp.
-[22:27:43 13/11] [WARN] Bot đã TẮT (Chế độ Treo chờ duyệt): Vẫn quản lý tin nhắn nhưng không Ok khách, chờ Chủ bot duyệt.
-[22:46:11 13/11] [SUCCESS] Bot đã BẬT (Chế độ Tự Động): Tự động nhận cược, cân chuyển và Ok lại cho khách.
-[22:46:13 13/11] [INFO] ⏰ [18h35+] Đến giờ chốt tiền tự động (22:46:13) -> Đang kiểm tra KQXS Miền Bắc...
-[22:46:13 13/11] [INFO] Bot Telegram bắt đầu lắng nghe tin cược...
-[22:46:14 13/11] [SUCCESS] 🎯 ĐÃ CÓ ĐẦY ĐỦ KQXS NGÀY 13/11/2026! Tiến hành tự động chốt tiền với khách & chủ thầu...
-[22:46:18 13/11] [SUCCESS] Đã gửi báo cáo tổng kết ngày 13/11/2026 tới chủ bảng (1023927138)
-[22:46:18 13/11] [SUCCESS] 💾 Đã lưu trữ an toàn toàn bộ dữ liệu cược & chốt tiền ngày 2026-11-13 để tra cứu đối soát.
-[22:46:18 13/11] [SUCCESS] 🎯 Đã chốt tiền thành công ngày 13/11/2026. Dữ liệu được bảo lưu và giữ nguyên trên màn hình đối soát đến 12h đêm.
-[22:46:18 13/11] [SUCCESS] ✅ ĐÃ TỰ ĐỘNG CHỐT TIỀN THÀNH CÔNG VÀ ĐƯA TẤT CẢ THỐNG KÊ VỀ 0 CHO NGÀY TIẾP THEO.
-[22:46:36 13/11] [WARN] Xung đột getUpdates: Có tiến trình bot khác đang chạy trùng lặp.
-[22:47:50 13/11] [WARN] Xung đột getUpdates: Có tiến trình bot khác đang chạy trùng lặp.
-[22:49:01 13/11] [WARN] Xung đột getUpdates: Có tiến trình bot khác đang chạy trùng lặp.
-[22:50:14 13/11] [WARN] Xung đột getUpdates: Có tiến trình bot khác đang chạy trùng lặp.
-[22:51:44 13/11] [WARN] Xung đột getUpdates: Có tiến trình bot khác đang chạy trùng lặp.
-[22:53:11 13/11] [WARN] Xung đột getUpdates: Có tiến trình bot khác đang chạy trùng lặp.
-[22:57:08 13/11] [SUCCESS] Bot đã BẬT (Chế độ Tự Động): Tự động nhận cược, cân chuyển và Ok lại cho khách.
-[22:57:09 13/11] [INFO] ⏰ [18h35+] Đến giờ chốt tiền tự động (22:57:09) -> Đang kiểm tra KQXS Miền Bắc...
-[22:57:09 13/11] [INFO] Bot Telegram bắt đầu lắng nghe tin cược...
-[22:57:09 13/11] [SUCCESS] Bot đã BẬT (Chế độ Tự Động): Tự động nhận cược, cân chuyển và Ok lại cho khách.
-[22:57:10 13/11] [SUCCESS] 🎯 ĐÃ CÓ ĐẦY ĐỦ KQXS NGÀY 13/11/2026! Tiến hành tự động chốt tiền với khách & chủ thầu...
-[22:57:12 13/11] [SUCCESS] Đã gửi báo cáo tổng kết ngày 13/11/2026 tới chủ bảng (1023927138)
-[22:57:12 13/11] [SUCCESS] 💾 Đã lưu trữ an toàn toàn bộ dữ liệu cược & chốt tiền ngày 2026-11-13 để tra cứu đối soát.
-[22:57:12 13/11] [SUCCESS] 🎯 Đã chốt tiền thành công ngày 13/11/2026. Dữ liệu được bảo lưu và giữ nguyên trên màn hình đối soát đến 12h đêm.
-[22:57:12 13/11] [SUCCESS] ✅ ĐÃ TỰ ĐỘNG CHỐT TIỀN THÀNH CÔNG VÀ ĐƯA TẤT CẢ THỐNG KÊ VỀ 0 CHO NGÀY TIẾP THEO.
-[22:57:31 13/11] [WARN] Xung đột getUpdates: Có tiến trình bot khác đang chạy trùng lặp.
-[22:57:35 13/11] [SUCCESS] Bot đã BẬT (Chế độ Tự Động): Tự động nhận cược, cân chuyển và Ok lại cho khách.
-[22:58:47 13/11] [WARN] Xung đột getUpdates: Có tiến trình bot khác đang chạy trùng lặp.
-[23:00:13 13/11] [WARN] Xung đột getUpdates: Có tiến trình bot khác đang chạy trùng lặp.
-[23:01:21 13/11] [WARN] Xung đột getUpdates: Có tiến trình bot khác đang chạy trùng lặp.
-[23:02:41 13/11] [WARN] Xung đột getUpdates: Có tiến trình bot khác đang chạy trùng lặp.
-[23:07:01 13/11] [WARN] Xung đột getUpdates: Có tiến trình bot khác đang chạy trùng lặp.
-[23:08:37 13/11] [WARN] Xung đột getUpdates: Có tiến trình bot khác đang chạy trùng lặp.
-[23:10:01 13/11] [WARN] Xung đột getUpdates: Có tiến trình bot khác đang chạy trùng lặp.
-[23:10:35 13/11] [INFO] Chủ thầu (@lalalew): Ok
-[23:11:49 13/11] [WARN] Xung đột getUpdates: Có tiến trình bot khác đang chạy trùng lặp.
-[23:12:54 13/11] [INFO] Khách (@Zeng86): De 36.89x100 (Hạn mức số: Trả lại đề 89x50k (vượt hạn mức))
-[23:12:54 13/11] [INFO] 🌅 Có tin cược mới sau khi đã chốt tiền -> Bắt đầu bảng mới cho ngày tiếp theo (tính từ Tin #1)...
-[23:13:06 13/11] [INFO] Gửi chủ thầu 7715286942: Đề 89x35, 36x85
-[23:13:06 13/11] [INFO] Khách (@Zeng86): De 36.89x100 (Đã chuyển thầu 7715286942, chờ thầu Ok mới nhắn khách...)
-[23:13:13 13/11] [WARN] Xung đột getUpdates: Có tiến trình bot khác đang chạy trùng lặp.
-[23:14:50 13/11] [WARN] Bot đã TẮT (Chế độ Treo chờ duyệt): Vẫn quản lý tin nhắn nhưng không Ok khách, chờ Chủ bot duyệt.
-[23:14:56 13/11] [WARN] Xung đột getUpdates: Có tiến trình bot khác đang chạy trùng lặp.
-[23:16:06 13/11] [WARN] Xung đột getUpdates: Có tiến trình bot khác đang chạy trùng lặp.
-[23:16:21 13/11] [WARN] Chủ thầu 7715286942 chưa Ok lại sau 3 phút
+[23:28:13 08/12] [INFO] Bot zLo đã BẬT (chờ đăng nhập Zalo Web QR hoặc nhập Telegram Token).
+[23:28:13 08/12] [SUCCESS] Bot zLo đã BẬT (Chế độ Tự Động — Kênh: Sẵn sàng (chờ quét QR Zalo)).
+[23:28:46 08/12] [INFO] Bot zLo đã BẬT (chờ đăng nhập Zalo Web QR hoặc nhập Telegram Token).
+[23:28:46 08/12] [SUCCESS] Bot zLo đã BẬT (Chế độ Tự Động — Kênh: Sẵn sàng (chờ quét QR Zalo)).
+[23:32:27 08/12] [INFO] Bot zLo đã BẬT (chờ đăng nhập Zalo Web QR hoặc nhập Telegram Token).
+[23:32:27 08/12] [SUCCESS] Bot zLo đã BẬT (Chế độ Tự Động — Kênh: Sẵn sàng (chờ quét QR Zalo)).
+[23:34:36 08/12] [INFO] Bot zLo đã BẬT (chờ đăng nhập Zalo Web QR hoặc nhập Telegram Token).
+[23:34:36 08/12] [SUCCESS] Bot zLo đã BẬT (Chế độ Tự Động — Kênh: Sẵn sàng (chờ quét QR Zalo)).
