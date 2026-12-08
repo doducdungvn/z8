@@ -13259,7 +13259,7 @@ function resetTable() {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: "{}",
-            timeout: 12000
+            timeout: 45000
           });
           const data = await res.json().catch(() => ({}));
           if (!res.ok || !data.success) {
