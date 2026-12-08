@@ -78,6 +78,26 @@ class ZaloBridgeConnector:
         if not os.path.exists(server_js):
             return False, f"Không tìm thấy {server_js}"
 
+        # Tự động cài đặt zca-js (npm install) nếu trên Render/máy mới chưa có node_modules
+        zca_dir = os.path.join(self.bridge_dir, "node_modules", "zca-js")
+        if not os.path.exists(zca_dir):
+            try:
+                npm_cmd = "npm.cmd" if os.name == "nt" else "npm"
+                inst = subprocess.run(
+                    [npm_cmd, "install", "--omit=dev", "--no-audit", "--no-fund"],
+                    cwd=self.bridge_dir,
+                    capture_output=True,
+                    text=True,
+                    timeout=90,
+                )
+                if inst.returncode != 0:
+                    err_txt = (inst.stderr or inst.stdout or "").strip()[-300:]
+                    return False, f"Lỗi cài thư viện Zalo (npm install): {err_txt}"
+            except FileNotFoundError:
+                return False, "Máy chủ chưa cài đặt Node.js / npm để chạy Zalo Web Bridge."
+            except Exception as ie:
+                return False, f"Lỗi cài đặt Zalo Bridge: {ie}"
+
         env = os.environ.copy()
         env["ZALO_BRIDGE_PORT"] = str(self.bridge_port)
         env["ZLO_BACKEND_URL"] = f"http://127.0.0.1:{self.backend_port}"
@@ -92,13 +112,20 @@ class ZaloBridgeConnector:
                 cwd=self.bridge_dir,
                 env=env,
                 stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
                 creationflags=creation_flags,
             )
-            for _ in range(16):
-                time.sleep(0.35)
+            for _ in range(24):
+                time.sleep(0.4)
                 if self._is_alive():
                     return True, "Đã khởi động Zalo Web Bridge thành công."
+                if self._proc.poll() is not None:
+                    err_out = ""
+                    try:
+                        err_out = (self._proc.stderr.read() or b"").decode("utf-8", errors="ignore").strip()[-300:]
+                    except Exception:
+                        pass
+                    return False, f"Zalo Web Bridge bị dừng sớm: {err_out or 'exit ' + str(self._proc.returncode)}"
             return False, "Zalo Web Bridge khởi động quá thời gian chờ."
         except FileNotFoundError:
             return False, "Chưa cài đặt Node.js trên máy (không tìm thấy lệnh 'node')."
