@@ -13601,7 +13601,11 @@ function resetTable() {
             });
             const data = await res.json();
             if (res.ok && data.success) {
-              alert(`✅ Đã gửi bảng KQXS ngày ${data.date}${data.has_image ? ' (kèm ảnh 27 giải & Đầu-Lô tô)' : ''} tới ${data.sent}/${data.total} người nhận!`);
+              const failedList = (data.details || []).filter(d => !d.ok);
+              const errNote = failedList.length
+                ? '\n\n⚠️ Lỗi gửi:\n' + failedList.map(d => `- ${d.recipient}: ${d.error}`).join('\n')
+                : '';
+              alert(`✅ Đã gửi bảng KQXS ngày ${data.date}${data.has_image ? ' (kèm ảnh 27 giải & Đầu-Lô tô)' : ''} tới ${data.sent}/${data.total} người nhận!${errNote}`);
             } else {
               alert(`⚠️ Không gửi được KQXS: ${data.error || 'Lỗi không xác định'}`);
             }
