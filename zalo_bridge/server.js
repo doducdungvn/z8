@@ -1,0 +1,432 @@
+/**
+ * zLo - Zalo Web Bridge Server (Node.js + zca-js)
+ * - Đăng nhập Zalo Web bằng mã QR (lưu phiên tự động vào zalo_session.json)
+ * - Nhận tin nhắn Zalo realtime và đẩy sang Backend Python (POST /api/zalo/incoming)
+ * - Gửi tin nhắn tới Cá nhân (ThreadType.User = 0) hoặc Nhóm (ThreadType.Group = 1)
+ */
+
+const http = require("http");
+const fs = require("fs");
+const path = require("path");
+const { Zalo, LoginQRCallbackEventType, ThreadType } = require("zca-js");
+
+const BRIDGE_PORT = parseInt(process.env.ZALO_BRIDGE_PORT || "5007", 10);
+const BACKEND_URL = (process.env.ZLO_BACKEND_URL || "http://127.0.0.1:5005").replace(/\/+$/, "");
+const SESSION_PATH = path.join(__dirname, "zalo_session.json");
+
+let currentApi = null;
+let listenerStarted = false;
+let loginInProgress = false;
+
+const state = {
+  connected: false,
+  status: "disconnected", // disconnected | waiting_scan | scanned | connected | expired | declined | error
+  self_uid: "",
+  self_name: "",
+  scanned_name: "",
+  qr_base64: "",
+  error: "",
+  listener_active: false,
+  updated_at: new Date().toISOString()
+};
+
+function touchState(patch) {
+  Object.assign(state, patch, { updated_at: new Date().toISOString() });
+}
+
+function saveSession(creds) {
+  try {
+    const tmp = SESSION_PATH + ".tmp";
+    fs.writeFileSync(tmp, JSON.stringify(creds, null, 2), "utf8");
+    fs.renameSync(tmp, SESSION_PATH);
+  } catch (e) {
+    console.error("[ZaloBridge] Lỗi lưu session:", e.message);
+  }
+}
+
+function loadSession() {
+  try {
+    if (fs.existsSync(SESSION_PATH)) {
+      return JSON.parse(fs.readFileSync(SESSION_PATH, "utf8"));
+    }
+  } catch (e) {
+    console.error("[ZaloBridge] Lỗi đọc session:", e.message);
+  }
+  return null;
+}
+
+function clearSession() {
+  try {
+    if (fs.existsSync(SESSION_PATH)) fs.unlinkSync(SESSION_PATH);
+  } catch (_) {}
+}
+
+function postJsonToBackend(endpoint, payload) {
+  return new Promise((resolve) => {
+    try {
+      const urlObj = new URL(BACKEND_URL + endpoint);
+      const bodyStr = JSON.stringify(payload);
+      const req = http.request(
+        {
+          hostname: urlObj.hostname,
+          port: urlObj.port || 80,
+          path: urlObj.pathname + urlObj.search,
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json; charset=utf-8",
+            "Content-Length": Buffer.byteLength(bodyStr)
+          },
+          timeout: 8000
+        },
+        (res) => {
+          let buf = "";
+          res.on("data", (d) => (buf += d));
+          res.on("end", () => resolve({ ok: res.statusCode >= 200 && res.statusCode < 300, status: res.statusCode, body: buf }));
+        }
+      );
+      req.on("error", (err) => resolve({ ok: false, error: err.message }));
+      req.on("timeout", () => {
+        req.destroy();
+        resolve({ ok: false, error: "timeout" });
+      });
+      req.write(bodyStr);
+      req.end();
+    } catch (e) {
+      resolve({ ok: false, error: e.message });
+    }
+  });
+}
+
+async function attachApiAndStartListener(api) {
+  currentApi = api;
+  let selfUid = "";
+  let selfName = "Tài khoản Zalo";
+
+  try {
+    if (typeof api.getOwnId === "function") {
+      selfUid = String(api.getOwnId() || "");
+    }
+    if (typeof api.fetchAccountInfo === "function") {
+      const info = await api.fetchAccountInfo();
+      const prof = info?.profile || info || {};
+      if (prof.displayName || prof.zaloName) selfName = prof.displayName || prof.zaloName;
+      if (!selfUid && (prof.userId || prof.uid)) selfUid = String(prof.userId || prof.uid);
+    }
+  } catch (e) {
+    console.warn("[ZaloBridge] Không lấy được chi tiết profile:", e.message);
+  }
+
+  touchState({
+    connected: true,
+    status: "connected",
+    self_uid: selfUid,
+    self_name: selfName,
+    qr_base64: "",
+    error: ""
+  });
+
+  if (api.listener && !listenerStarted) {
+    listenerStarted = true;
+    api.listener.on("message", async (msg) => {
+      try {
+        if (!msg || !msg.data) return;
+        // Bỏ qua tin do chính tài khoản Zalo này gửi ra (tránh vòng lặp echo)
+        if (msg.isSelf) return;
+
+        const content = msg.data.content;
+        const text = typeof content === "string" ? content.trim() : "";
+        if (!text) return;
+
+        const isGroup = msg.type === ThreadType.Group || msg.type === 1;
+        const threadId = String(msg.threadId || msg.data.uidFrom || "");
+        const senderUid = String(msg.data.uidFrom || threadId);
+        const senderName = String(msg.data.dName || senderUid);
+        const msgId = String(msg.data.msgId || Date.now());
+        const replyText = msg.data.quote?.msg ? String(msg.data.quote.msg) : "";
+
+        await postJsonToBackend("/api/zalo/incoming", {
+          channel: "zalo",
+          thread_id: threadId,
+          thread_type: isGroup ? "group" : "user",
+          sender_uid: senderUid,
+          sender_name: senderName,
+          message_id: msgId,
+          text,
+          reply_text: replyText,
+          timestamp: Date.now()
+        });
+      } catch (err) {
+        console.error("[ZaloBridge] Lỗi chuyển tiếp tin nhắn Zalo:", err.message);
+      }
+    });
+
+    api.listener.on("closed", () => {
+      listenerStarted = false;
+      touchState({ listener_active: false });
+      console.warn("[ZaloBridge] Zalo Web listener đã đóng kết nối.");
+    });
+
+    api.listener.on("error", (err) => {
+      console.error("[ZaloBridge] Listener error:", err?.message || err);
+    });
+
+    try {
+      api.listener.start();
+      touchState({ listener_active: true });
+      console.log(`[ZaloBridge] ✅ Đã bật Zalo Web listener (${selfName} | ${selfUid})`);
+    } catch (e) {
+      listenerStarted = false;
+      touchState({ listener_active: false, error: "Không bật được listener: " + e.message });
+    }
+  }
+}
+
+async function startQrLogin() {
+  if (loginInProgress) {
+    return { success: true, message: "Đang chờ quét mã QR...", state };
+  }
+  loginInProgress = true;
+  stopCurrentApi();
+  touchState({
+    connected: false,
+    status: "waiting_scan",
+    qr_base64: "",
+    scanned_name: "",
+    error: ""
+  });
+
+  const zalo = new Zalo({ selfListen: false, checkUpdate: false, logging: false });
+
+  zalo
+    .loginQR({}, (event) => {
+      try {
+        if (!event) return;
+        if (event.type === LoginQRCallbackEventType.QRCodeGenerated) {
+          const img = event.data?.image || "";
+          const dataUri = img.startsWith("data:") ? img : img ? `data:image/png;base64,${img}` : "";
+          touchState({ status: "waiting_scan", qr_base64: dataUri, error: "" });
+          console.log("[ZaloBridge] Đã tạo mã QR Zalo Web — chờ người dùng quét...");
+        } else if (event.type === LoginQRCallbackEventType.QRCodeScanned) {
+          touchState({
+            status: "scanned",
+            scanned_name: event.data?.display_name || "Người dùng Zalo",
+            error: ""
+          });
+          console.log("[ZaloBridge] Đã quét QR, chờ xác nhận trên điện thoại...");
+        } else if (event.type === LoginQRCallbackEventType.QRCodeExpired) {
+          touchState({ status: "expired", qr_base64: "", error: "Mã QR đã hết hạn, vui lòng tạo mã mới." });
+        } else if (event.type === LoginQRCallbackEventType.QRCodeDeclined) {
+          touchState({ status: "declined", qr_base64: "", error: "Bạn đã từ chối đăng nhập trên điện thoại." });
+        } else if (event.type === LoginQRCallbackEventType.GotLoginInfo) {
+          if (event.data) {
+            saveSession(event.data);
+            console.log("[ZaloBridge] Đã lưu phiên đăng nhập Zalo Web (zalo_session.json).");
+          }
+        }
+      } catch (cbErr) {
+        console.error("[ZaloBridge] QR callback error:", cbErr.message);
+      }
+    })
+    .then(async (api) => {
+      loginInProgress = false;
+      await attachApiAndStartListener(api);
+    })
+    .catch((err) => {
+      loginInProgress = false;
+      touchState({
+        connected: false,
+        status: "error",
+        qr_base64: "",
+        error: err?.message || String(err)
+      });
+      console.error("[ZaloBridge] Đăng nhập QR thất bại:", err?.message || err);
+    });
+
+  return { success: true, message: "Đang khởi tạo mã QR Zalo Web...", state };
+}
+
+async function reconnectFromSavedSession() {
+  const creds = loadSession();
+  if (!creds || !creds.cookie || !creds.imei) {
+    return { success: false, error: "Chưa có phiên Zalo Web đã lưu. Hãy đăng nhập bằng mã QR." };
+  }
+  stopCurrentApi();
+  try {
+    const zalo = new Zalo({ selfListen: false, checkUpdate: false, logging: false });
+    const api = await zalo.login(creds);
+    await attachApiAndStartListener(api);
+    return { success: true, message: "Đã tự động kết nối lại Zalo Web thành công!", state };
+  } catch (err) {
+    touchState({
+      connected: false,
+      status: "disconnected",
+      error: "Phiên Zalo Web cũ đã hết hạn: " + (err?.message || err)
+    });
+    return { success: false, error: state.error };
+  }
+}
+
+function stopCurrentApi() {
+  try {
+    if (currentApi && currentApi.listener && typeof currentApi.listener.stop === "function") {
+      currentApi.listener.stop();
+    }
+  } catch (_) {}
+  currentApi = null;
+  listenerStarted = false;
+  touchState({ connected: false, listener_active: false });
+}
+
+function readJsonBody(req) {
+  return new Promise((resolve) => {
+    let body = "";
+    req.on("data", (chunk) => (body += chunk));
+    req.on("end", () => {
+      try {
+        resolve(body ? JSON.parse(body) : {});
+      } catch (_) {
+        resolve({});
+      }
+    });
+  });
+}
+
+function sendJson(res, statusCode, obj) {
+  const data = JSON.stringify(obj);
+  res.writeHead(statusCode, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type"
+  });
+  res.end(data);
+}
+
+const server = http.createServer(async (req, res) => {
+  if (req.method === "OPTIONS") {
+    res.writeHead(204, {
+      "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+      "Access-Control-Allow-Headers": "Content-Type"
+    });
+    return res.end();
+  }
+
+  const urlPath = (req.url || "").split("?")[0];
+
+  if (req.method === "GET" && urlPath === "/zalo/status") {
+    return sendJson(res, 200, { success: true, ...state, has_saved_session: fs.existsSync(SESSION_PATH) });
+  }
+
+  if (req.method === "POST" && urlPath === "/zalo/login_qr") {
+    const out = await startQrLogin();
+    return sendJson(res, 200, out);
+  }
+
+  if (req.method === "POST" && urlPath === "/zalo/reconnect") {
+    const out = await reconnectFromSavedSession();
+    return sendJson(res, out.success ? 200 : 400, out);
+  }
+
+  if (req.method === "POST" && urlPath === "/zalo/logout") {
+    stopCurrentApi();
+    clearSession();
+    touchState({
+      connected: false,
+      status: "disconnected",
+      self_uid: "",
+      self_name: "",
+      qr_base64: "",
+      error: ""
+    });
+    return sendJson(res, 200, { success: true, message: "Đã đăng xuất Zalo Web." });
+  }
+
+  if (req.method === "POST" && urlPath === "/zalo/send") {
+    const body = await readJsonBody(req);
+    const threadId = String(body.thread_id || "").trim();
+    const text = String(body.text || "").trim();
+    const tType = String(body.thread_type || "user").toLowerCase() === "group" ? ThreadType.Group : ThreadType.User;
+
+    if (!currentApi || !state.connected) {
+      return sendJson(res, 400, { success: false, error: "Zalo Web chưa đăng nhập." });
+    }
+    if (!threadId || !text) {
+      return sendJson(res, 400, { success: false, error: "Thiếu thread_id hoặc nội dung tin nhắn." });
+    }
+    try {
+      const result = await currentApi.sendMessage({ msg: text }, threadId, tType);
+      return sendJson(res, 200, { success: true, result });
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: err?.message || String(err) });
+    }
+  }
+
+  if (req.method === "GET" && urlPath === "/zalo/contacts") {
+    if (!currentApi || !state.connected) {
+      return sendJson(res, 400, { success: false, error: "Zalo Web chưa đăng nhập.", friends: [], groups: [] });
+    }
+    const friends = [];
+    const groups = [];
+    try {
+      if (typeof currentApi.getAllFriends === "function") {
+        const fList = await currentApi.getAllFriends();
+        if (Array.isArray(fList)) {
+          for (const f of fList) {
+            const uid = String(f.userId || f.uid || f.id || "");
+            if (!uid) continue;
+            friends.push({
+              id: `zalo:${uid}`,
+              uid,
+              name: f.displayName || f.zaloName || f.username || uid,
+              type: "user"
+            });
+          }
+        }
+      }
+    } catch (e) {
+      console.warn("[ZaloBridge] getAllFriends warn:", e.message);
+    }
+
+    try {
+      if (typeof currentApi.getAllGroups === "function") {
+        const gRes = await currentApi.getAllGroups();
+        const gridMap = gRes?.gridVerMap || gRes || {};
+        const groupIds = Object.keys(gridMap).filter((k) => /^\d+$/.test(k));
+        if (groupIds.length > 0 && typeof currentApi.getGroupInfo === "function") {
+          try {
+            const infoRes = await currentApi.getGroupInfo(groupIds.slice(0, 50));
+            const infoMap = infoRes?.gridInfoMap || {};
+            for (const gid of groupIds.slice(0, 50)) {
+              const gInfo = infoMap[gid] || {};
+              groups.push({
+                id: `zalog:${gid}`,
+                uid: gid,
+                name: gInfo.name || `Nhóm Zalo ${gid}`,
+                type: "group"
+              });
+            }
+          } catch (_) {
+            for (const gid of groupIds.slice(0, 50)) {
+              groups.push({ id: `zalog:${gid}`, uid: gid, name: `Nhóm Zalo ${gid}`, type: "group" });
+            }
+          }
+        }
+      }
+    } catch (e) {
+      console.warn("[ZaloBridge] getAllGroups warn:", e.message);
+    }
+
+    return sendJson(res, 200, { success: true, friends, groups });
+  }
+
+  return sendJson(res, 404, { success: false, error: "Not found" });
+});
+
+server.listen(BRIDGE_PORT, "127.0.0.1", async () => {
+  console.log(`[ZaloBridge] Listening on http://127.0.0.1:${BRIDGE_PORT} -> Backend: ${BACKEND_URL}`);
+  if (fs.existsSync(SESSION_PATH)) {
+    console.log("[ZaloBridge] Phát hiện phiên Zalo Web đã lưu -> Đang tự động kết nối lại...");
+    await reconnectFromSavedSession();
+  }
+});

@@ -1,0 +1,12 @@
+{
+  "name": "zlo-zalo-bridge",
+  "version": "1.0.0",
+  "description": "Zalo Web QR login & real-time messaging bridge for zLo (parallel with Telegram)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "zca-js": "^2.4.0"
+  }
+}
