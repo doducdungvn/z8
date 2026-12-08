@@ -8615,23 +8615,13 @@ function resetTable() {
       // 2. Tự chọn ứng viên đúng môi trường
       if (isLocal) {
         candidates.push('http://127.0.0.1:5005');
+        candidates.push('http://localhost:5005');
         candidates.push(CLOUD_DEFAULT_API);
       } else if (isLan) {
         candidates.push('http://' + host + ':5005');
         candidates.push(CLOUD_DEFAULT_API);
       } else {
         candidates.push(CLOUD_DEFAULT_API);
-      }
-
-      // 3. Localhost fallback (chỉ dùng khi Render không phản hồi hoặc chạy offline)
-      if (!isRemote) {
-        candidates.push('http://127.0.0.1:5005');
-        candidates.push('http://localhost:5005');
-      }
-
-      // 4. IP mạng LAN nếu mở từ xa
-      if (isRemote) {
-        candidates.push('http://' + host + ':5005');
       }
 
       return [...new Set(candidates.filter(Boolean))];
