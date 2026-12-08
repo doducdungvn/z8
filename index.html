@@ -8577,40 +8577,50 @@ function resetTable() {
 
   <!-- Client Script for Telegram Bot Integration -->
   <script>
-    // Cấu hình máy chủ Backend zLo (Zalo Web + Telegram — mặc định ưu tiên Cục bộ 5005)
-    const CLOUD_DEFAULT_API = "http://127.0.0.1:5005";
+    // Cấu hình máy chủ Backend zLo (Tự nhận diện: GitHub Pages -> Render Cloud, LAN IP -> LAN:5005, Local -> 127.0.0.1:5005)
+    const CLOUD_DEFAULT_API = "https://z8-jv1z.onrender.com";
     const _currHost = window.location.hostname || '';
-    const _isRemoteHost = _currHost && _currHost !== 'localhost' && _currHost !== '127.0.0.1';
+    const _isLocalHost = !_currHost || _currHost === 'localhost' || _currHost === '127.0.0.1';
+    const _isLanIp = /^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(_currHost);
+    const _isRemoteHost = !_isLocalHost;
     
-    // Dùng key riêng zlo_bot_api_url để không bị dính URL Render Cloud của dự án lk cũ
+    // Dùng key riêng zlo_bot_api_url
     let _savedApi = localStorage.getItem('zlo_bot_api_url');
-    if (_isRemoteHost && _savedApi && (_savedApi.includes('127.0.0.1') || _savedApi.includes('localhost'))) {
+    if (_isRemoteHost && !_isLanIp && _savedApi && (_savedApi.includes('127.0.0.1') || _savedApi.includes('localhost') || _savedApi.includes('github.io:5005'))) {
       _savedApi = null;
       localStorage.removeItem('zlo_bot_api_url');
     }
 
-    // Mặc định kết nối trực tiếp máy chủ zLo hiện tại (Cục bộ 5005 hoặc LAN IP hiện tại)
-    let TG_BOT_API = (_savedApi && _savedApi.trim()) || (_isRemoteHost ? ('http://' + _currHost + ':5005') : CLOUD_DEFAULT_API);
+    const _autoDefaultApi = _isLocalHost
+      ? 'http://127.0.0.1:5005'
+      : (_isLanIp ? ('http://' + _currHost + ':5005') : CLOUD_DEFAULT_API);
+
+    let TG_BOT_API = (_savedApi && _savedApi.trim()) || _autoDefaultApi;
     let tgLogsInterval = null;
     let tgStatusInterval = null;
 
     function getBotApiCandidates() {
       const candidates = [];
       const host = window.location.hostname || '';
-      const isRemote = host && host !== 'localhost' && host !== '127.0.0.1';
+      const isLocal = !host || host === 'localhost' || host === '127.0.0.1';
+      const isLan = /^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host);
 
       // 1. URL người dùng đã tự cấu hình lưu trong trình duyệt (riêng cho zLo)
       const stored = localStorage.getItem('zlo_bot_api_url');
-      if (stored && stored.trim()) {
+      if (stored && stored.trim() && !stored.includes('github.io:5005')) {
         const s = stored.trim().replace(/\/+$/, '');
         candidates.push(s);
       }
 
-      // 2. Máy chủ zLo Cục bộ / LAN hiện tại
-      if (isRemote) {
-        candidates.push('http://' + host + ':5005');
-      } else {
+      // 2. Tự chọn ứng viên đúng môi trường
+      if (isLocal) {
         candidates.push('http://127.0.0.1:5005');
+        candidates.push(CLOUD_DEFAULT_API);
+      } else if (isLan) {
+        candidates.push('http://' + host + ':5005');
+        candidates.push(CLOUD_DEFAULT_API);
+      } else {
+        candidates.push(CLOUD_DEFAULT_API);
       }
 
       // 3. Localhost fallback (chỉ dùng khi Render không phản hồi hoặc chạy offline)
@@ -8815,9 +8825,9 @@ function resetTable() {
         }
       } catch (_) {}
 
-      // 2. Dự phòng: Mật khẩu chuẩn "1986" của hệ thống hoặc cache
+      // 2. Dự phòng khi mất kết nối server: chấp nhận mật khẩu chuẩn "1986", "123456" hoặc mật khẩu đã cache
       if (!isVerified) {
-        if (pwd === "1986" || pwd === localStorage.getItem('tg_admin_password_cache')) {
+        if (pwd === "1986" || pwd === "123456" || pwd === localStorage.getItem('tg_admin_password_cache')) {
           isVerified = true;
         }
       }
