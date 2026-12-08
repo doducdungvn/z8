@@ -13540,9 +13540,24 @@ function resetTable() {
           } catch (_) {}
 
           try {
+            const zStRes = await callBotApi("/api/zalo/status");
+            if (zStRes.ok) {
+              const zSt = await zStRes.json();
+              const selfUid = String(zSt?.self_uid || zSt?.state?.self_uid || '').trim();
+              const selfName = String(zSt?.self_name || zSt?.state?.self_name || 'Zalo đang chạy bot').trim();
+              if (selfUid) {
+                pushItem(`zalo:${selfUid}`, `Chính Zalo chạy bot — ${selfName} (Cloud của tôi)`, '🤖 Zalo Bot');
+              }
+            }
+          } catch (_) {}
+
+          try {
             const zRes = await callBotApi("/api/zalo/contacts");
             if (zRes.ok) {
               const zData = await zRes.json();
+              if (zData.self && zData.self.id) {
+                pushItem(zData.self.id, `Chính Zalo chạy bot — ${zData.self.name || zData.self.uid} (Cloud của tôi)`, '🤖 Zalo Bot');
+              }
               (zData.friends || []).forEach(f => pushItem(f.id, f.name || f.uid, '💬 Zalo'));
               (zData.groups || []).forEach(g => pushItem(g.id, g.name || g.uid, '👥 Nhóm Zalo'));
             }
