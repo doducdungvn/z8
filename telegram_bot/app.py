@@ -877,7 +877,7 @@ def get_kqxs():
 
 
 @app.route("/api/bot/send_kqxs_now", methods=["POST"])
-@require_admin
+@require_admin(lambda: bot_service)
 def send_kqxs_now():
     """Gửi ngay bảng kết quả XSMB (ảnh 27 giải + Đầu/Lô tô kèm văn bản) cho danh sách người nhận đã chọn."""
     data = request.json or {}
