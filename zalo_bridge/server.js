@@ -7,6 +7,7 @@
 
 const http = require("http");
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
 const { Zalo, LoginQRCallbackEventType, ThreadType } = require("zca-js");
 
@@ -359,6 +360,34 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { success: true, result });
     } catch (err) {
       return sendJson(res, 500, { success: false, error: err?.message || String(err) });
+    }
+  }
+
+  if (req.method === "POST" && urlPath === "/zalo/send_image") {
+    const body = await readJsonBody(req);
+    const threadId = String(body.thread_id || "").trim();
+    const caption = String(body.caption || "").trim();
+    const imageB64 = String(body.image_base64 || "").trim();
+    const safeName = String(body.filename || "kqxs.png").replace(/[^a-zA-Z0-9._-]/g, "_") || "kqxs.png";
+    const tType = String(body.thread_type || "user").toLowerCase() === "group" ? ThreadType.Group : ThreadType.User;
+
+    if (!currentApi || !state.connected) {
+      return sendJson(res, 400, { success: false, error: "Zalo Web chưa đăng nhập." });
+    }
+    if (!threadId || !imageB64) {
+      return sendJson(res, 400, { success: false, error: "Thiếu thread_id hoặc dữ liệu ảnh." });
+    }
+    const tmpPath = path.join(os.tmpdir(), `zlo_${Date.now()}_${Math.random().toString(36).slice(2, 8)}_${safeName}`);
+    try {
+      fs.writeFileSync(tmpPath, Buffer.from(imageB64, "base64"));
+      const result = await currentApi.sendMessage({ msg: caption, attachments: [tmpPath] }, threadId, tType);
+      return sendJson(res, 200, { success: true, result });
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: err?.message || String(err) });
+    } finally {
+      try {
+        if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+      } catch (_) {}
     }
   }
 
