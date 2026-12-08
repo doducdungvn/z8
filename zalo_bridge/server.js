@@ -182,6 +182,20 @@ async function attachApiAndStartListener(api) {
   }
 }
 
+function parseImageSizeFromBuffer(buf) {
+  // PNG: 8-byte signature + 4-byte IHDR len + "IHDR" + 4-byte width + 4-byte height
+  if (buf && buf.length >= 24 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4E && buf[3] === 0x47) {
+    return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
+  }
+  return { width: 1036, height: 540 };
+}
+
+async function imageMetadataGetter(filePath) {
+  const buf = fs.readFileSync(filePath);
+  const { width, height } = parseImageSizeFromBuffer(buf);
+  return { width, height, size: buf.length };
+}
+
 async function startQrLogin() {
   if (loginInProgress) {
     return { success: true, message: "Đang chờ quét mã QR...", state };
@@ -196,7 +210,7 @@ async function startQrLogin() {
     error: ""
   });
 
-  const zalo = new Zalo({ selfListen: false, checkUpdate: false, logging: false });
+  const zalo = new Zalo({ selfListen: false, checkUpdate: false, logging: false, imageMetadataGetter });
 
   zalo
     .loginQR({}, (event) => {
@@ -253,7 +267,7 @@ async function reconnectFromSavedSession() {
   }
   stopCurrentApi();
   try {
-    const zalo = new Zalo({ selfListen: false, checkUpdate: false, logging: false });
+    const zalo = new Zalo({ selfListen: false, checkUpdate: false, logging: false, imageMetadataGetter });
     const api = await zalo.login(creds);
     await attachApiAndStartListener(api);
     return { success: true, message: "Đã tự động kết nối lại Zalo Web thành công!", state };
@@ -377,17 +391,23 @@ const server = http.createServer(async (req, res) => {
     if (!threadId || !imageB64) {
       return sendJson(res, 400, { success: false, error: "Thiếu thread_id hoặc dữ liệu ảnh." });
     }
-    const tmpPath = path.join(os.tmpdir(), `zlo_${Date.now()}_${Math.random().toString(36).slice(2, 8)}_${safeName}`);
     try {
-      fs.writeFileSync(tmpPath, Buffer.from(imageB64, "base64"));
-      const result = await currentApi.sendMessage({ msg: caption, attachments: [tmpPath] }, threadId, tType);
+      const imgBuf = Buffer.from(imageB64, "base64");
+      const { width, height } = parseImageSizeFromBuffer(imgBuf);
+      const attachment = {
+        data: imgBuf,
+        filename: safeName.toLowerCase().endsWith(".png") ? safeName : `${safeName}.png`,
+        metadata: {
+          totalSize: imgBuf.length,
+          width,
+          height,
+        },
+      };
+      const result = await currentApi.sendMessage({ msg: caption, attachments: [attachment] }, threadId, tType);
       return sendJson(res, 200, { success: true, result });
     } catch (err) {
+      console.error("[ZaloBridge] send_image error:", err?.message || err);
       return sendJson(res, 500, { success: false, error: err?.message || String(err) });
-    } finally {
-      try {
-        if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
-      } catch (_) {}
     }
   }
 
