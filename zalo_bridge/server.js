@@ -50,7 +50,7 @@ function loadSession() {
       return JSON.parse(fs.readFileSync(SESSION_PATH, "utf8"));
     }
   } catch (e) {
-    console.error("[ZaloBridge] Lỗi đọc session:", e.message);
+    console.error("[ZaloBridge] Lỗi đọc session file:", e.message);
   }
   return null;
 }
