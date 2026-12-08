@@ -1,10 +1,11 @@
 import os
+import re
 import sys
 import socket
 import threading
 import json
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 
 if hasattr(sys.stdout, 'reconfigure'):
     try:
@@ -17,7 +18,7 @@ from flask import Flask, request, jsonify, send_from_directory
 # Đảm bảo đường dẫn import
 sys.path.append(os.path.dirname(__file__))
 
-from telegram_service import bot_service
+from telegram_service import bot_service, now_vn
 from auth import require_admin, generate_admin_token, verify_admin_auth
 from lottery_engine import (
     fetch_xsmb,
@@ -327,6 +328,17 @@ def update_config():
         current["authenticated_admins"] = data["authenticated_admins"]
     if "auto_fetch_kqxs_daily" in data:
         current["auto_fetch_kqxs_daily"] = bool(data["auto_fetch_kqxs_daily"])
+    if "auto_notify_kqxs_owner" in data:
+        current["auto_notify_kqxs_owner"] = bool(data["auto_notify_kqxs_owner"])
+    if "kqxs_notify_recipients" in data:
+        raw_rec = data["kqxs_notify_recipients"]
+        if isinstance(raw_rec, str):
+            rec_list = [x.strip() for x in re.split(r"[,;\n]+", raw_rec) if x.strip()]
+        elif isinstance(raw_rec, list):
+            rec_list = [str(x).strip() for x in raw_rec if str(x or "").strip()]
+        else:
+            rec_list = []
+        current["kqxs_notify_recipients"] = rec_list
 
     bot_service.save_config(current)
     safe_cfg = dict(bot_service.config)
@@ -862,6 +874,48 @@ def get_kqxs():
     if force or not bot_service.cached_kqxs:
         bot_service.cached_kqxs = fetch_xsmb()
     return jsonify(bot_service.cached_kqxs)
+
+
+@app.route("/api/bot/send_kqxs_now", methods=["POST"])
+@require_admin
+def send_kqxs_now():
+    """Gửi ngay bảng kết quả XSMB (ảnh 27 giải + Đầu/Lô tô kèm văn bản) cho danh sách người nhận đã chọn."""
+    data = request.json or {}
+    date_arg = str(data.get("date") or "").strip() or None
+    raw_rec = data.get("recipients")
+    if isinstance(raw_rec, str):
+        rec_list = [x.strip() for x in re.split(r"[,;\n]+", raw_rec) if x.strip()]
+    elif isinstance(raw_rec, list):
+        rec_list = [str(x).strip() for x in raw_rec if str(x or "").strip()]
+    else:
+        rec_list = None
+
+    targets = rec_list if rec_list else bot_service.get_kqxs_notify_recipients()
+    if not targets:
+        return jsonify({"success": False, "error": "Chưa có người nhận nào (hãy chọn người nhận hoặc nhập Chủ Bot)."}), 400
+
+    kq = fetch_xsmb(date_arg)
+    # Nếu test gửi trước 18h30 khi hôm nay chưa có kết quả, tự động lấy ngày gần nhất (hôm qua) để xem trước mẫu
+    if (not kq.get("success") or not kq.get("is_complete")) and not date_arg:
+        yesterday = (now_vn() - timedelta(days=1)).strftime("%d/%m/%Y")
+        kq_prev = fetch_xsmb(yesterday)
+        if kq_prev.get("success") and kq_prev.get("is_complete"):
+            kq = kq_prev
+
+    if not kq.get("success"):
+        return jsonify({"success": False, "error": kq.get("error") or "Không lấy được KQXS Miền Bắc."}), 400
+
+    res = bot_service.send_kqxs_to_recipients(kq, targets)
+    return jsonify({
+        "success": res["sent"] > 0,
+        "date": kq.get("date", ""),
+        "sent": res["sent"],
+        "failed": res["failed"],
+        "total": res["total"],
+        "has_image": res.get("has_image", False),
+        "details": res["details"],
+        "error": "" if res["sent"] > 0 else "; ".join(f"{d['recipient']}: {d['error']}" for d in res["details"] if not d["ok"]),
+    })
 
 
 @app.route("/api/bot/report", methods=["GET"])

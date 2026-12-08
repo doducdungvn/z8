@@ -9,6 +9,7 @@ Module zalo_connector.py cho dự án zLo:
   reconnect, logout, get_contacts, send_message, strip_html_for_zalo.
 """
 
+import base64
 import os
 import re
 import html
@@ -208,3 +209,34 @@ class ZaloBridgeConnector:
             return False, data.get("error") or "Gửi tin nhắn Zalo thất bại."
         except Exception as e:
             return False, f"Lỗi kết nối Zalo Bridge: {e}"
+
+    def send_photo(self, recipient: str, image_bytes: bytes, caption: str = "", filename: str = "kqxs.png") -> tuple[bool, str]:
+        """Gửi ảnh kèm chú thích qua Zalo Web tới 'zalo:<uid>' hoặc 'zalog:<gid>'."""
+        thread_id, thread_type = parse_zalo_target(recipient)
+        if not thread_id:
+            return False, "Thiếu ID người nhận Zalo."
+        if not image_bytes:
+            return self.send_message(recipient, caption)
+        if not self._is_alive():
+            ok, err = self.ensure_bridge_running()
+            if not ok:
+                return False, err
+        clean_caption = strip_html_for_zalo(caption)
+        try:
+            r = requests.post(
+                f"{self.base_url}/zalo/send_image",
+                json={
+                    "thread_id": thread_id,
+                    "thread_type": thread_type,
+                    "caption": clean_caption,
+                    "image_base64": base64.b64encode(image_bytes).decode("ascii"),
+                    "filename": filename or "kqxs.png",
+                },
+                timeout=20,
+            )
+            data = r.json()
+            if data.get("success"):
+                return True, ""
+            return False, data.get("error") or "Gửi ảnh Zalo thất bại."
+        except Exception as e:
+            return False, f"Lỗi kết nối Zalo Bridge khi gửi ảnh: {e}"

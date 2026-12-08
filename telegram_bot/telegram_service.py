@@ -35,6 +35,7 @@ from lottery_engine import (
     DEFAULT_PRICE_CONFIG,
     fetch_xsmb,
     format_xsmb_message,
+    render_xsmb_image,
     calculate_board_accounting,
     calculate_single_client_accounting,
     calculate_shareholder_accounting,
@@ -129,6 +130,7 @@ class TelegramBotService:
                     if "shareholders" not in cfg or not isinstance(cfg.get("shareholders"), list):
                         cfg["shareholders"] = []
                     cfg.setdefault("zalo_enabled", True)
+                    cfg.setdefault("auto_notify_kqxs_owner", True)
                     if "forward_contractor_to_owner" not in cfg:
                         cfg["forward_contractor_to_owner"] = False
                     if "forward_client_to_owner" not in cfg:
@@ -146,6 +148,10 @@ class TelegramBotService:
                         cfg["bet_filter_keywords"] = ""
                     if "bot_mode" not in cfg:
                         cfg["bot_mode"] = "auto"
+                    if "auto_notify_kqxs_owner" not in cfg:
+                        cfg["auto_notify_kqxs_owner"] = True
+                    if "kqxs_notify_recipients" not in cfg or not isinstance(cfg.get("kqxs_notify_recipients"), list):
+                        cfg["kqxs_notify_recipients"] = []
                     if "cutoff_config" not in cfg:
                         cfg["cutoff_config"] = {
                             "de_enabled": True,
@@ -192,6 +198,8 @@ class TelegramBotService:
             "ok_detail_client": False,          # Kèm diễn giải con số cược & giá tiền khi Ok tin cho Khách
             "ok_detail_contractor": False,      # Kèm diễn giải con số cược & giá tiền khi Ok tin cho Chủ thầu
             "auto_fetch_kqxs_daily": True,# Tự động lấy KQXS lúc 18h30
+            "auto_notify_kqxs_owner": True,  # Tự động nhắn bảng KQXS khi có kết quả (~18h30)
+            "kqxs_notify_recipients": [],    # Danh sách người nhận KQXS tự động (để trống = gửi cho Chủ Bot)
             "mode": "instant",            # "instant" hoặc "batch"
             "retain_config": BoardBalancer.default_config(),
             "price_config": DEFAULT_PRICE_CONFIG,
@@ -1938,6 +1946,124 @@ class TelegramBotService:
             self.log(f"Lỗi kết nối tới {recipient}: {err_msg}", "ERROR")
             return False, err_msg
 
+    def send_telegram_photo(self, recipient: str, image_bytes: bytes, caption: str = "", filename: str = "kqxs.png", force: bool = False, tag: str = "outgoing") -> tuple[bool, str]:
+        """Gửi ảnh kèm chú thích qua Telegram (sendPhoto) hoặc Zalo Web (attachments).
+        Nếu không có dữ liệu ảnh thì tự động fallback sang gửi tin nhắn văn bản.
+        """
+        if not image_bytes:
+            return self.send_telegram_message(recipient, caption, force=force, tag=tag)
+
+        rec_str = str(recipient).strip()
+        owner_id = self.get_owner_chat_id()
+        is_owner_target = (
+            rec_str in [owner_id, "1023927138", "@Zeng86", "Zeng86", "@zeng86", "zeng86"]
+            or rec_str == str(self.config.get("owner_chat_id", "")).strip()
+            or tag in ["owner_alert", "system_alert", "daily_report"]
+        )
+
+        if not self.is_running and not force and not is_owner_target:
+            return False, "Bot đang ở trạng thái TẮT (Chưa bấm Bật Bot trên Web)"
+
+        if is_owner_target:
+            chat_id = owner_id
+        else:
+            chat_id, err = self.resolve_recipient(recipient)
+            if not chat_id:
+                self.log(f"Lỗi gửi ảnh tới {recipient}: {err}", "WARN")
+                return False, err
+
+        # ========== KÊNH ZALO WEB ==========
+        if is_zalo_target(chat_id) or is_zalo_target(rec_str):
+            z_target = chat_id if is_zalo_target(chat_id) else rec_str
+            if not self.config.get("zalo_enabled", True) and not force:
+                return False, "Kênh Zalo Web đang bị tắt trong cấu hình."
+            ok, err = self.zalo.send_photo(z_target, image_bytes, caption=caption, filename=filename)
+            if not ok:
+                self.log(f"Lỗi gửi ảnh Zalo tới {z_target}: {err}", "WARN")
+                return False, err
+            try:
+                self.record_chat_message(str(z_target), "out", f"[Ảnh {filename}] {strip_html_for_zalo(caption)}", sender_name="Bot (Zalo)", tag=tag)
+            except Exception:
+                pass
+            return True, ""
+
+        # ========== KÊNH TELEGRAM ==========
+        token = self.config.get("bot_token", "").strip()
+        if not token:
+            return False, "Chưa nhập Bot Token."
+
+        url = f"https://api.telegram.org/bot{token}/sendPhoto"
+        safe_caption = caption if len(caption) <= 1020 else (caption[:1017] + "...")
+        try:
+            files = {"photo": (filename or "kqxs.png", image_bytes, "image/png")}
+            data = {"chat_id": chat_id, "caption": safe_caption, "parse_mode": "HTML"}
+            resp = requests.post(url, data=data, files=files, timeout=30)
+            res_data = resp.json()
+            if not res_data.get("ok"):
+                desc = res_data.get("description", "Lỗi gửi ảnh Telegram")
+                self.log(f"Lỗi gửi ảnh Telegram tới {chat_id}: {desc}", "WARN")
+                return False, desc
+            try:
+                self.record_chat_message(str(chat_id), "out", f"[Ảnh {filename}] {safe_caption}", sender_name="Bot", tag=tag)
+            except Exception:
+                pass
+            return True, ""
+        except Exception as e:
+            err_msg = f"Lỗi gửi ảnh tới Telegram: {e}"
+            self.log(err_msg, "ERROR")
+            return False, err_msg
+
+    def get_kqxs_notify_recipients(self) -> list[str]:
+        """Trả về danh sách người nhận KQXS tự động.
+        Nếu người dùng đã cấu hình danh sách riêng (`kqxs_notify_recipients`), dùng danh sách đó;
+        nếu để trống thì mặc định gửi cho Chủ Bot (`owner_chat_id`).
+        """
+        raw = self.config.get("kqxs_notify_recipients") or []
+        if isinstance(raw, str):
+            raw = [x.strip() for x in re.split(r"[,;\n]+", raw) if x.strip()]
+        seen = set()
+        result = []
+        for item in raw:
+            s = str(item or "").strip()
+            if not s:
+                continue
+            key = s.lower()
+            if key not in seen:
+                seen.add(key)
+                result.append(s)
+        if not result:
+            owner_cid = self.get_owner_chat_id()
+            if owner_cid:
+                result.append(str(owner_cid))
+        return result
+
+    def send_kqxs_to_recipients(self, kq: dict, recipients: list[str] = None) -> dict:
+        """Gửi bảng kết quả XSMB (ảnh mẫu 27 giải + Đầu/Lô tô kèm caption văn bản) cho danh sách người nhận."""
+        targets = recipients if recipients is not None else self.get_kqxs_notify_recipients()
+        if not targets:
+            return {"sent": 0, "failed": 0, "total": 0, "details": [], "has_image": False}
+
+        kq_msg = format_xsmb_message(kq)
+        img_bytes = render_xsmb_image(kq) if kq.get("success") else b""
+        date_slug = str(kq.get("date") or "today").replace("/", "-")
+        fname = f"xsmb_{date_slug}.png"
+
+        sent = 0
+        failed = 0
+        details = []
+        for rec in targets:
+            if img_bytes:
+                ok, err = self.send_telegram_photo(str(rec), img_bytes, caption=kq_msg, filename=fname, force=True, tag="daily_kqxs")
+            else:
+                ok, err = self.send_telegram_message(str(rec), kq_msg, force=True, tag="daily_kqxs")
+            if ok:
+                sent += 1
+            else:
+                failed += 1
+            details.append({"recipient": rec, "ok": ok, "error": err or ""})
+
+        return {"sent": sent, "failed": failed, "total": len(targets), "details": details, "has_image": bool(img_bytes)}
+
     def send_telegram_document(self, recipient: str, file_path: str, caption: str = "") -> tuple[bool, str]:
         """Gửi tệp tin đính kèm (file backup zip, báo cáo) qua Telegram Bot API"""
         token = self.config.get("bot_token", "").strip()
@@ -3171,7 +3297,12 @@ class TelegramBotService:
                 self.cached_kqxs = kq
 
             msg = format_xsmb_message(kq)
-            self.send_telegram_message(str(chat_id), msg)
+            img_bytes = render_xsmb_image(kq) if kq.get("success") else b""
+            if img_bytes:
+                date_slug = str(kq.get("date") or "today").replace("/", "-")
+                self.send_telegram_photo(str(chat_id), img_bytes, caption=msg, filename=f"xsmb_{date_slug}.png")
+            else:
+                self.send_telegram_message(str(chat_id), msg)
 
             if kq.get("success"):
                 # Nếu là Admin, gửi thêm báo cáo tài chính tổng hợp
@@ -5011,6 +5142,7 @@ class TelegramBotService:
             self.cached_kqxs = None
             self.is_settled_today = False
             self.last_daily_report_date = None  # Cho phép ngày mới được chốt tiền
+            self.last_kqxs_notified_date = ""   # Cho phép ngày mới được gửi KQXS cho Chủ bot
 
             self.current_date = today_str
             self.log(f"✅ ĐÃ ĐƯA TẤT CẢ VỀ 0 CHO NGÀY MỚI {today_str}. Sẵn sàng nhận tin cược mới bắt đầu từ Tin #1!", "SUCCESS")
@@ -5036,27 +5168,25 @@ class TelegramBotService:
         return clean
 
     def check_daily_schedule(self):
-        """Kiểm tra thời gian và tự động chốt tiền từ 18h35, nếu chưa có KQXS thì lặp lại mỗi 1 phút/lần cho đến khi chốt thành công và đưa tất cả về 0.
-        Nếu đã chốt thủ công bằng tay thì dừng hoàn toàn việc chốt tiền của ngày hôm đó.
+        """Kiểm tra thời gian:
+        1. Từ 18h30+: Nếu bật `auto_notify_kqxs_owner`, tự động lấy KQXS đủ 27 giải đúng ngày và nhắn thẳng cho Chủ Bot (1 lần/ngày).
+        2. Từ 18h35+: Nếu bật `auto_fetch_kqxs_daily` VÀ có dữ liệu cược trong ngày, tự động chốt tiền.
         """
-        if not self.config.get("auto_fetch_kqxs_daily", True):
-            return
-
         now = now_vn()
-        today_str = now.strftime("%Y-%m-%d")
         today_slash = now.strftime("%d/%m/%Y")
 
-        # NẾU ĐÃ CHỐT TIỀN HÔM NAY RỒI (kể cả tự chốt bằng tay thủ công hay tự động) THÌ DỪNG!
-        last_daily = getattr(self, "last_daily_report_date", "")
-        if last_daily and self.normalize_date_format(last_daily) == today_slash:
-            return
-
-        # BẮT ĐẦU TỪ LÚC 18h35 TRỞ ĐI (18:35 đến 23:59):
+        is_kqxs_time = (now.hour == 18 and now.minute >= 30) or (now.hour > 18)
         is_settle_time = (now.hour == 18 and now.minute >= 35) or (now.hour > 18)
-        if not is_settle_time:
-            return
 
-        # KHÔNG CÓ DỮ LIỆU CƯỢC TRONG NGÀY THÌ TUYỆT ĐỐI KHÔNG CHỐT (KỂ CẢ ĐANG BẬT TỰ CHỐT 18H35)
+        last_kqxs_notified = getattr(self, "last_kqxs_notified_date", "")
+        need_notify_kqxs = (
+            bool(self.config.get("auto_notify_kqxs_owner", True))
+            and is_kqxs_time
+            and (not last_kqxs_notified or self.normalize_date_format(last_kqxs_notified) != today_slash)
+        )
+
+        last_daily = getattr(self, "last_daily_report_date", "")
+        already_settled_today = bool(last_daily and self.normalize_date_format(last_daily) == today_slash)
         has_client_data = any(
             bool(c.get("de") or c.get("lo") or c.get("bacang") or c.get("xien") or any(not h.get("voided", False) for h in c.get("history", [])))
             for c in (self.client_bets or {}).values()
@@ -5067,35 +5197,61 @@ class TelegramBotService:
             or getattr(self.balancer, "bacang_sums", None)
             or getattr(self.balancer, "xien_bets", None)
         )
-        if not has_client_data and not has_board_data:
+        need_auto_settle = (
+            bool(self.config.get("auto_fetch_kqxs_daily", True))
+            and is_settle_time
+            and not already_settled_today
+            and (has_client_data or has_board_data)
+        )
+
+        if not need_notify_kqxs and not need_auto_settle:
             return
 
-        # TỪ 18h35 TRỞ ĐI: CỨ MỖI 60 GIÂY THỰC HIỆN LẤY KẾT QUẢ VÀ CHỐT TIỀN:
+        # Cứ mỗi 60 giây kiểm tra KQXS 1 lần cho đến khi có đủ 27 giải
         last_check = getattr(self, "_last_kqxs_check_ts", 0)
         if time.time() - last_check < 60:
             return
         self._last_kqxs_check_ts = time.time()
 
-        self.log(f"⏰ [18h35+] Đến giờ chốt tiền tự động ({now.strftime('%H:%M:%S')}) -> Đang kiểm tra KQXS Miền Bắc...", "INFO")
+        self.log(f"⏰ [18h30+] Đang kiểm tra KQXS Miền Bắc ({now.strftime('%H:%M:%S')})...", "INFO")
         try:
             kq = fetch_xsmb(today_slash)
-            # Điều kiện KQXS hợp lệ: KQXS thành công, đài báo đầy đủ (is_complete), có giải đặc biệt và BẮT BUỘC ĐÚNG NGÀY hôm nay
             kq_date_norm = self.normalize_date_format(kq.get("date"))
             is_valid_date = bool(kq_date_norm and kq_date_norm == today_slash)
             is_valid_kqxs = kq.get("success") and kq.get("is_complete") and is_valid_date and bool(kq.get("special_last2"))
 
             if is_valid_kqxs:
                 self.cached_kqxs = kq
-                date_label = kq.get('date') or today_slash
-                self.log(f"🎯 ĐÃ CÓ ĐẦY ĐỦ KQXS NGÀY {date_label}! Tiến hành tự động chốt tiền với khách & chủ thầu...", "SUCCESS")
-                res = self.settle_all(kq, notify_clients=True, notify_recipient=True, notify_owner=True)
-                self._reset_after_settle(date_label, settle_result=res, kqxs=kq)
-                self.log(f"✅ ĐÃ TỰ ĐỘNG CHỐT TIỀN THÀNH CÔNG VÀ ĐƯA TẤT CẢ THỐNG KÊ VỀ 0 CHO NGÀY TIẾP THEO.", "SUCCESS")
+                date_label = kq.get("date") or today_slash
+
+                # 1. Nhắn bảng KQXS (ảnh mẫu 27 giải + Đầu/Lô tô + văn bản) cho danh sách người nhận đã chọn
+                if need_notify_kqxs:
+                    targets = self.get_kqxs_notify_recipients()
+                    if targets:
+                        send_res = self.send_kqxs_to_recipients(kq, targets)
+                        if send_res["sent"] > 0:
+                            self.last_kqxs_notified_date = today_slash
+                            self.log(
+                                f"🎯 Đã tự động gửi bảng KQXS ngày {date_label} tới {send_res['sent']}/{send_res['total']} người nhận!",
+                                "SUCCESS",
+                            )
+                        else:
+                            errs = "; ".join(f"{d['recipient']}: {d['error']}" for d in send_res["details"] if not d["ok"])
+                            self.log(f"⚠️ Lỗi gửi KQXS tới danh sách người nhận: {errs}", "WARN")
+                    else:
+                        self.last_kqxs_notified_date = today_slash
+
+                # 2. Tự động chốt tiền (nếu bật Tự chốt 18h35 và có dữ liệu cược)
+                if need_auto_settle:
+                    self.log(f"🎯 ĐÃ CÓ ĐẦY ĐỦ KQXS NGÀY {date_label}! Tiến hành tự động chốt tiền với khách & chủ thầu...", "SUCCESS")
+                    res = self.settle_all(kq, notify_clients=True, notify_recipient=True, notify_owner=True)
+                    self._reset_after_settle(date_label, settle_result=res, kqxs=kq)
+                    self.log("✅ ĐÃ TỰ ĐỘNG CHỐT TIỀN THÀNH CÔNG VÀ ĐƯA TẤT CẢ THỐNG KÊ VỀ 0 CHO NGÀY TIẾP THEO.", "SUCCESS")
             else:
-                web_date = kq.get('date', 'chưa có')
-                self.log(f"⏳ Chưa có đầy đủ KQXS 27 giải ngày {today_slash} (kết quả web là {web_date}). Tuyệt đối không lấy ngày cũ chốt cược. Sẽ kiểm tra lại sau 5 phút...", "WARN")
+                web_date = kq.get("date", "chưa có")
+                self.log(f"⏳ Chưa có đầy đủ KQXS 27 giải ngày {today_slash} (kết quả web là {web_date}). Sẽ kiểm tra lại sau 1 phút...", "WARN")
         except Exception as ex:
-            self.log(f"⚠️ Lỗi trong quá trình tự động chốt tiền: {ex}. Sẽ thử lại sau 5 phút...", "WARN")
+            self.log(f"⚠️ Lỗi trong quá trình kiểm tra KQXS tự động: {ex}", "WARN")
 
     def poll_updates(self):
         """Vòng lặp Long Polling nhận tin nhắn liên tục (Có Process Lock chống xung đột đa tiến trình)"""

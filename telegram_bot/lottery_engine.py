@@ -269,6 +269,249 @@ def format_xsmb_message(kq: dict) -> str:
     return "\n".join(lines)
 
 
+def _load_vietnamese_font(size: int, bold: bool = False):
+    """Tải font hỗ trợ tiếng Việt trên cả Windows và Linux (Render/Docker)."""
+    from PIL import ImageFont
+
+    candidates = (
+        [
+            "C:/Windows/Fonts/arialbd.ttf",
+            "C:/Windows/Fonts/segoeuib.ttf",
+            "C:/Windows/Fonts/tahomabd.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+            "arialbd.ttf",
+            "DejaVuSans-Bold.ttf",
+        ]
+        if bold
+        else [
+            "C:/Windows/Fonts/arial.ttf",
+            "C:/Windows/Fonts/segoeui.ttf",
+            "C:/Windows/Fonts/tahoma.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+            "arial.ttf",
+            "DejaVuSans.ttf",
+        ]
+    )
+    for path in candidates:
+        if os.path.exists(path):
+            try:
+                return ImageFont.truetype(path, size)
+            except Exception:
+                continue
+    for path in candidates:
+        try:
+            return ImageFont.truetype(path, size)
+        except Exception:
+            continue
+    return ImageFont.load_default()
+
+
+def _format_vietnamese_date_header(date_str: str) -> str:
+    """Chuyển '08/12/2026' -> 'Thứ ba ngày 08-12-2026'."""
+    weekdays = ["Thứ hai", "Thứ ba", "Thứ tư", "Thứ năm", "Thứ sáu", "Thứ bảy", "Chủ nhật"]
+    clean = str(date_str or "").strip().replace("/", "-")
+    dt = None
+    for fmt in ("%d-%m-%Y", "%Y-%m-%d"):
+        try:
+            dt = datetime.strptime(clean, fmt)
+            break
+        except ValueError:
+            continue
+    if dt:
+        return f"{weekdays[dt.weekday()]} ngày {dt.strftime('%d-%m-%Y')}"
+    return f"Kết quả XSMB ngày {clean}" if clean else "Kết quả XSMB"
+
+
+def render_xsmb_image(kq: dict) -> bytes:
+    """Tạo ảnh PNG bảng kết quả XSMB 27 giải kèm bảng Đầu - Lô tô (giống mẫu truyền thống).
+    Trả về bytes PNG, hoặc b'' nếu thiếu thư viện Pillow / dữ liệu không hợp lệ.
+    """
+    if not kq or not kq.get("success"):
+        return b""
+    try:
+        from io import BytesIO
+        from PIL import Image, ImageDraw
+    except Exception:
+        return b""
+
+    prizes_raw = kq.get("prizes") or []
+    if isinstance(prizes_raw, dict):
+        # Phòng trường hợp dữ liệu dạng dict theo tên giải
+        flat = []
+        for key in ("ĐB", "G1", "G2", "G3", "G4", "G5", "G6", "G7"):
+            vals = prizes_raw.get(key) or []
+            if isinstance(vals, list):
+                flat.extend(str(x) for x in vals)
+        prizes = flat
+    else:
+        prizes = [str(x) for x in prizes_raw]
+
+    if len(prizes) < 27:
+        prizes = prizes + [""] * (27 - len(prizes))
+
+    db_val = str(kq.get("special_prize") or prizes[0] or "")
+    de_last2 = str(kq.get("special_last2") or (db_val[-2:] if len(db_val) >= 2 else ""))
+    all_last2 = [str(x).zfill(2) for x in (kq.get("all_last2") or [p[-2:] for p in prizes[:27] if len(p) >= 2])]
+
+    # Cấu trúc bảng trái: (label, list_of_rows_of_numbers, row_height, is_special)
+    left_sections = [
+        ("Đặc biệt", [[db_val]], 64, True),
+        ("Giải nhất", [[prizes[1]]], 44, False),
+        ("Giải nhì", [prizes[2:4]], 44, False),
+        ("Giải ba", [prizes[4:7], prizes[7:10]], 42, False),
+        ("Giải tư", [prizes[10:14]], 44, False),
+        ("Giải năm", [prizes[14:17], prizes[17:20]], 42, False),
+        ("Giải sáu", [prizes[20:23]], 44, False),
+        ("Giải bảy", [prizes[23:27]], 44, False),
+    ]
+
+    # Kích thước tổng thể
+    margin = 16
+    gap = 24
+    left_label_w = 132
+    left_val_w = 468
+    left_w = left_label_w + left_val_w  # 600
+    header_h = 46
+
+    left_body_h = sum(len(rows) * rh for _, rows, rh, _ in left_sections)
+    left_h = header_h + left_body_h
+
+    right_col0_w = 84
+    right_col1_w = 296
+    right_w = right_col0_w + right_col1_w  # 380
+    right_header_h = 46
+    right_row_h = max(40, (left_h - right_header_h) // 10)
+    right_h = right_header_h + right_row_h * 10
+
+    canvas_w = margin * 2 + left_w + gap + right_w
+    canvas_h = margin * 2 + max(left_h, right_h)
+
+    img = Image.new("RGB", (canvas_w, canvas_h), "#FFFFFF")
+    draw = ImageDraw.Draw(img)
+
+    # Fonts
+    f_header = _load_vietnamese_font(20, bold=False)
+    f_label = _load_vietnamese_font(19, bold=False)
+    f_db = _load_vietnamese_font(40, bold=True)
+    f_num = _load_vietnamese_font(25, bold=True)
+    f_r_header = _load_vietnamese_font(20, bold=False)
+    f_dau = _load_vietnamese_font(22, bold=True)
+    f_loto = _load_vietnamese_font(21, bold=True)
+
+    c_outer = "#777777"
+    c_grid = "#CCCCCC"
+    c_text = "#1A1A1A"
+    c_red = "#E60000"
+    c_darkred = "#A00000"
+
+    def draw_centered(box, text, font, fill):
+        x0, y0, x1, y1 = box
+        bbox = draw.textbbox((0, 0), text, font=font)
+        tw = bbox[2] - bbox[0]
+        th = bbox[3] - bbox[1]
+        tx = x0 + (x1 - x0 - tw) / 2 - bbox[0]
+        ty = y0 + (y1 - y0 - th) / 2 - bbox[1]
+        draw.text((tx, ty), text, font=font, fill=fill)
+
+    # ================= BẢNG TRÁI (27 GIẢI) =================
+    lx0, ly0 = margin, margin
+    lx1, ly1 = lx0 + left_w, ly0 + left_h
+
+    # Header ngày
+    header_text = _format_vietnamese_date_header(kq.get("date", ""))
+    draw_centered((lx0, ly0, lx1, ly0 + header_h), header_text, f_header, c_text)
+    draw.line([(lx0, ly0 + header_h), (lx1, ly0 + header_h)], fill=c_grid, width=1)
+
+    # Đường dọc ngăn cột tên giải & cột số
+    draw.line([(lx0 + left_label_w, ly0 + header_h), (lx0 + left_label_w, ly1)], fill=c_grid, width=1)
+
+    cur_y = ly0 + header_h
+    for sec_idx, (label, rows, rh, is_special) in enumerate(left_sections):
+        sec_h = len(rows) * rh
+        label_color = c_red if is_special else c_text
+        draw_centered((lx0, cur_y, lx0 + left_label_w, cur_y + sec_h), label, f_label, label_color)
+
+        for r_idx, row_vals in enumerate(rows):
+            ry0 = cur_y + r_idx * rh
+            ry1 = ry0 + rh
+            cols = max(1, len(row_vals))
+            col_w = left_val_w / cols
+            for c_idx, val in enumerate(row_vals):
+                cx0 = lx0 + left_label_w + c_idx * col_w
+                cx1 = cx0 + col_w
+                if c_idx > 0:
+                    draw.line([(cx0, ry0), (cx0, ry1)], fill=c_grid, width=1)
+                font_use = f_db if is_special else f_num
+                color_use = c_red if is_special else c_text
+                draw_centered((cx0, ry0, cx1, ry1), str(val), font_use, color_use)
+            if r_idx < len(rows) - 1:
+                draw.line([(lx0 + left_label_w, ry1), (lx1, ry1)], fill=c_grid, width=1)
+
+        cur_y += sec_h
+        if sec_idx < len(left_sections) - 1:
+            draw.line([(lx0, cur_y), (lx1, cur_y)], fill=c_grid, width=1)
+
+    # Viền ngoài bảng trái
+    draw.rectangle([lx0, ly0, lx1, ly1], outline=c_outer, width=3)
+
+    # ================= BẢNG PHẢI (ĐẦU - LÔ TÔ) =================
+    rx0 = lx1 + gap
+    ry0 = margin
+    rx1 = rx0 + right_w
+    ry1 = ry0 + right_h
+
+    # Header Đầu | Lô tô
+    draw_centered((rx0, ry0, rx0 + right_col0_w, ry0 + right_header_h), "Đầu", f_r_header, c_darkred)
+    # Lô tô căn trái có padding
+    bbox_lt = draw.textbbox((0, 0), "Lô tô", font=f_r_header)
+    lt_ty = ry0 + (right_header_h - (bbox_lt[3] - bbox_lt[1])) / 2 - bbox_lt[1]
+    draw.text((rx0 + right_col0_w + 14, lt_ty), "Lô tô", font=f_r_header, fill=c_darkred)
+
+    draw.line([(rx0, ry0 + right_header_h), (rx1, ry0 + right_header_h)], fill=c_grid, width=1)
+    draw.line([(rx0 + right_col0_w, ry0), (rx0 + right_col0_w, ry1)], fill=c_grid, width=1)
+
+    # Gom nhóm theo đầu 0..9, sắp xếp tăng dần
+    heads = {str(d): [] for d in range(10)}
+    for num in all_last2:
+        if len(num) >= 2 and num[0] in heads:
+            heads[num[0]].append(num[-2:])
+    for d in heads:
+        heads[d].sort()
+
+    for d_idx in range(10):
+        d_str = str(d_idx)
+        row_y0 = ry0 + right_header_h + d_idx * right_row_h
+        row_y1 = row_y0 + right_row_h
+        draw_centered((rx0, row_y0, rx0 + right_col0_w, row_y1), d_str, f_dau, c_darkred)
+
+        nums = heads[d_str]
+        if nums:
+            # Tính vị trí y chuẩn cho dòng số
+            sample_bb = draw.textbbox((0, 0), "08;", font=f_loto)
+            text_y = row_y0 + (right_row_h - (sample_bb[3] - sample_bb[1])) / 2 - sample_bb[1]
+            cur_x = rx0 + right_col0_w + 14
+            for n_idx, num in enumerate(nums):
+                is_de = bool(de_last2 and num == de_last2)
+                # Vẽ số (đỏ nếu là Đề)
+                draw.text((cur_x, text_y), num, font=f_loto, fill=(c_red if is_de else c_text))
+                cur_x += draw.textlength(num, font=f_loto)
+                sep = "; " if n_idx < len(nums) - 1 else ";"
+                draw.text((cur_x, text_y), sep, font=f_loto, fill=c_text)
+                cur_x += draw.textlength(sep, font=f_loto)
+
+        if d_idx < 9:
+            draw.line([(rx0, row_y1), (rx1, row_y1)], fill=c_grid, width=1)
+
+    # Viền ngoài bảng phải
+    draw.rectangle([rx0, ry0, rx1, ry1], outline=c_outer, width=3)
+
+    buf = BytesIO()
+    img.save(buf, format="PNG", optimize=True)
+    return buf.getvalue()
+
+
 def parse_rate_item(cfg_dict: dict) -> dict:
     """Chuẩn hóa giá trị tỷ lệ giá (hỗ trợ cả dạng thô từ Web như 2165đ lẫn 21.65k)"""
     c = cfg_dict or {}
