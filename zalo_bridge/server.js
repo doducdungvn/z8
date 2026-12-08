@@ -466,7 +466,10 @@ const server = http.createServer(async (req, res) => {
       console.warn("[ZaloBridge] getAllGroups warn:", e.message);
     }
 
-    return sendJson(res, 200, { success: true, friends, groups });
+    const self = state.self_uid
+      ? { id: `zalo:${state.self_uid}`, uid: state.self_uid, name: state.self_name || "Chính Zalo chạy bot", type: "self" }
+      : null;
+    return sendJson(res, 200, { success: true, self, friends, groups });
   }
 
   return sendJson(res, 404, { success: false, error: "Not found" });
