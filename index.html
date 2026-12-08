@@ -8024,6 +8024,49 @@ function resetTable() {
                 <p id="tgBotInfoText" class="text-xs text-emerald-600 dark:text-emerald-400 font-semibold mt-1 hidden"></p>
               </div>
 
+              <!-- KÊNH ZALO WEB (ĐĂNG NHẬP QR — CHẠY SONG SONG TELEGRAM) -->
+              <div class="bg-blue-50/70 dark:bg-blue-950/20 p-2.5 rounded-xs border border-blue-200 dark:border-blue-800/60 space-y-2">
+                <div class="flex items-center justify-between flex-wrap gap-1.5">
+                  <label class="font-bold text-blue-900 dark:text-blue-200 flex items-center gap-1.5 text-xs">
+                    <i class="fa-solid fa-comments text-blue-600"></i>
+                    <span>Zalo Web (Chạy song song Telegram):</span>
+                  </label>
+                  <label class="flex items-center gap-1.5 text-[11px] font-bold text-blue-800 dark:text-blue-300 cursor-pointer">
+                    <input type="checkbox" id="tgCheckZaloEnabled" checked class="form-checkbox text-blue-600 rounded-xs">
+                    <span>Bật kênh Zalo</span>
+                  </label>
+                </div>
+                <div class="flex items-center justify-between gap-1.5 flex-wrap">
+                  <span id="zaloStatusBadge" class="text-[11px] font-bold px-2 py-0.5 rounded-xs bg-slate-100 dark:bg-dark-800 text-slate-600 dark:text-slate-300 border border-slate-300 dark:border-slate-600">
+                    ⚪ Chưa đăng nhập Zalo Web
+                  </span>
+                  <div class="flex items-center gap-1 flex-wrap">
+                    <button type="button" onclick="startZaloQrLogin()" class="px-2 py-1 bg-blue-600 hover:bg-blue-500 text-white rounded-xs font-bold text-[11px] flex items-center gap-1 cursor-pointer">
+                      <i class="fa-solid fa-qrcode"></i> Quét QR Zalo
+                    </button>
+                    <button type="button" onclick="refreshZaloStatus(true)" class="px-2 py-1 bg-white hover:bg-slate-100 dark:bg-dark-800 text-slate-700 dark:text-slate-200 rounded-xs font-semibold text-[11px] border border-slate-300 dark:border-slate-600 cursor-pointer" title="Kiểm tra trạng thái Zalo Web">
+                      <i class="fa-solid fa-rotate"></i>
+                    </button>
+                    <button type="button" onclick="toggleZaloContacts()" class="px-2 py-1 bg-sky-700 hover:bg-sky-600 text-white rounded-xs font-semibold text-[11px] cursor-pointer" title="Xem danh bạ & nhóm Zalo để chọn Chủ thầu / Khách">
+                      <i class="fa-solid fa-address-book"></i> Danh bạ Zalo
+                    </button>
+                    <button type="button" onclick="logoutZaloWeb()" class="px-2 py-1 bg-rose-50 hover:bg-rose-100 dark:bg-rose-900/30 text-rose-600 dark:text-rose-400 rounded-xs font-semibold text-[11px] border border-rose-200 dark:border-rose-800 cursor-pointer" title="Đăng xuất Zalo Web">
+                      <i class="fa-solid fa-right-from-bracket"></i>
+                    </button>
+                  </div>
+                </div>
+                <!-- Khung hiển thị mã QR Zalo Web -->
+                <div id="zaloQrContainer" class="hidden flex flex-col items-center gap-1.5 p-2 bg-white dark:bg-dark-900 rounded-xs border border-blue-200 dark:border-blue-800">
+                  <img id="zaloQrImage" src="" alt="Mã QR Zalo Web" class="w-44 h-44 object-contain border border-slate-200 rounded-xs">
+                  <p id="zaloQrHint" class="text-[11px] font-semibold text-blue-700 dark:text-blue-300 text-center">Mở ứng dụng Zalo trên điện thoại → Quét mã QR này để đăng nhập.</p>
+                </div>
+                <!-- Khung chọn nhanh Danh bạ / Nhóm Zalo -->
+                <div id="zaloContactsContainer" class="hidden max-h-44 overflow-y-auto p-2 bg-white dark:bg-dark-900 rounded-xs border border-blue-200 dark:border-blue-800 text-[11px] space-y-1"></div>
+                <p class="text-[10px] text-blue-800/80 dark:text-blue-300/80 leading-tight">
+                  💡 Dùng song song cả Zalo &amp; Telegram: Chủ thầu, Khách hoặc Cổ đông đều có thể điền ID Telegram hoặc Zalo (<code>zalo:&lt;uid&gt;</code> cho cá nhân, <code>zalog:&lt;gid&gt;</code> cho nhóm).
+                </p>
+              </div>
+
               <!-- Chủ Bot -->
               <div class="bg-amber-50/70 dark:bg-amber-950/20 p-2 rounded-xs border border-amber-200 dark:border-amber-800/50 space-y-1">
                 <div class="flex items-center justify-between">
@@ -8052,7 +8095,7 @@ function resetTable() {
                   </button>
                 </div>
                 <div class="flex gap-1.5">
-                  <input type="text" id="tgInputTargetRecipient" placeholder="VD: 987654321 hoặc @thau88" class="flex-1 border border-slate-300 dark:border-slate-600 rounded-xs px-2.5 py-1 text-xs bg-slate-50 dark:bg-dark-900 font-mono">
+                  <input type="text" id="tgInputTargetRecipient" placeholder="Telegram: 987654321 / @thau88  |  Zalo: zalo:<uid> hoặc zalog:<gid>" class="flex-1 border border-slate-300 dark:border-slate-600 rounded-xs px-2.5 py-1 text-xs bg-slate-50 dark:bg-dark-900 font-mono">
                   <button type="button" id="btnTestRecipientMsg" class="px-2.5 py-1 bg-indigo-700 hover:bg-indigo-600 text-white rounded-xs font-semibold border border-indigo-800 flex items-center gap-1 shrink-0 text-xs cursor-pointer" title="Gửi tin nhắn test">
                     <i class="fa-solid fa-paper-plane"></i> Gửi thử
                   </button>
@@ -8065,7 +8108,7 @@ function resetTable() {
                 <label class="block font-bold text-slate-700 dark:text-slate-300 mb-1 text-xs">
                   Khách được phép gửi (Allowed Senders):
                 </label>
-                <input type="text" id="tgInputAllowedSenders" placeholder="VD: 12345678, @khach1, @khach2 (hoặc * để nhận tất cả)" class="w-full border border-slate-300 dark:border-slate-600 rounded-xs px-2.5 py-1 text-xs bg-slate-50 dark:bg-dark-900 font-mono">
+                <input type="text" id="tgInputAllowedSenders" placeholder="VD: @khach1, zalo:123456, zalog:987654 (hoặc * để nhận tất cả Zalo + Telegram)" class="w-full border border-slate-300 dark:border-slate-600 rounded-xs px-2.5 py-1 text-xs bg-slate-50 dark:bg-dark-900 font-mono">
                 <p class="text-[10px] text-slate-500 mt-0.5">Phân cách bằng dấu phẩy. Nhập <b>*</b> để nhận cược từ bất kỳ ai.</p>
               </div>
 
@@ -8534,21 +8577,20 @@ function resetTable() {
 
   <!-- Client Script for Telegram Bot Integration -->
   <script>
-    // Cấu hình máy chủ Backend Telegram Bot (Hỗ trợ Render Cloud, mạng LAN và Cục bộ)
-    const CLOUD_DEFAULT_API = "https://z8-jv1z.onrender.com";
+    // Cấu hình máy chủ Backend zLo (Zalo Web + Telegram — mặc định ưu tiên Cục bộ 5005)
+    const CLOUD_DEFAULT_API = "http://127.0.0.1:5005";
     const _currHost = window.location.hostname || '';
     const _isRemoteHost = _currHost && _currHost !== 'localhost' && _currHost !== '127.0.0.1';
     
-    // Ưu tiên đọc URL đã lưu
-    let _savedApi = localStorage.getItem('tg_bot_api_url');
-    // Nếu truy cập từ xa nhưng trước đó lưu nhầm 127.0.0.1/localhost thì bỏ để ưu tiên Cloud Render
+    // Dùng key riêng zlo_bot_api_url để không bị dính URL Render Cloud của dự án lk cũ
+    let _savedApi = localStorage.getItem('zlo_bot_api_url');
     if (_isRemoteHost && _savedApi && (_savedApi.includes('127.0.0.1') || _savedApi.includes('localhost'))) {
       _savedApi = null;
-      localStorage.removeItem('tg_bot_api_url');
+      localStorage.removeItem('zlo_bot_api_url');
     }
 
-    // Backend mặc định ưu tiên Render Cloud URL
-    let TG_BOT_API = (_savedApi && _savedApi.trim()) || CLOUD_DEFAULT_API;
+    // Mặc định kết nối trực tiếp máy chủ zLo hiện tại (Cục bộ 5005 hoặc LAN IP hiện tại)
+    let TG_BOT_API = (_savedApi && _savedApi.trim()) || (_isRemoteHost ? ('http://' + _currHost + ':5005') : CLOUD_DEFAULT_API);
     let tgLogsInterval = null;
     let tgStatusInterval = null;
 
@@ -8557,17 +8599,18 @@ function resetTable() {
       const host = window.location.hostname || '';
       const isRemote = host && host !== 'localhost' && host !== '127.0.0.1';
 
-      // 1. URL người dùng đã tự cấu hình lưu trong trình duyệt
-      const stored = localStorage.getItem('tg_bot_api_url');
+      // 1. URL người dùng đã tự cấu hình lưu trong trình duyệt (riêng cho zLo)
+      const stored = localStorage.getItem('zlo_bot_api_url');
       if (stored && stored.trim()) {
         const s = stored.trim().replace(/\/+$/, '');
         candidates.push(s);
       }
 
-      // 2. Render Cloud (Ưu tiên hàng đầu)
-      if (CLOUD_DEFAULT_API) {
-        const cUrl = CLOUD_DEFAULT_API.replace(/\/+$/, '');
-        candidates.push(cUrl);
+      // 2. Máy chủ zLo Cục bộ / LAN hiện tại
+      if (isRemote) {
+        candidates.push('http://' + host + ':5005');
+      } else {
+        candidates.push('http://127.0.0.1:5005');
       }
 
       // 3. Localhost fallback (chỉ dùng khi Render không phản hồi hoặc chạy offline)
@@ -8615,7 +8658,7 @@ function resetTable() {
           }
 
           TG_BOT_API = cleanBase;
-          localStorage.setItem('tg_bot_api_url', cleanBase);
+          localStorage.setItem('zlo_bot_api_url', cleanBase);
           const inputApi = document.getElementById('tgInputApiUrl');
           if (inputApi && !inputApi.value) inputApi.value = cleanBase;
           const inputLockApi = document.getElementById('tgLockInputApiUrl');
@@ -8660,7 +8703,7 @@ function resetTable() {
       let val = newUrl.trim().replace(/\/api(\/.*)?$/i, '');
       if (val.endsWith('/')) val = val.slice(0, -1);
       TG_BOT_API = val;
-      localStorage.setItem('tg_bot_api_url', val);
+      localStorage.setItem('zlo_bot_api_url', val);
 
       const inpLock = document.getElementById('tgLockInputApiUrl');
       if (inpLock) inpLock.value = val;
@@ -9355,6 +9398,10 @@ function resetTable() {
 
         if (document.getElementById('tgInputApiUrl')) document.getElementById('tgInputApiUrl').value = TG_BOT_API;
         if (cfg.bot_token) document.getElementById('tgInputBotToken').value = cfg.bot_token;
+        if (document.getElementById('tgCheckZaloEnabled')) {
+          document.getElementById('tgCheckZaloEnabled').checked = (cfg.zalo_enabled !== false);
+        }
+        if (typeof refreshZaloStatus === 'function') refreshZaloStatus(false);
         if (cfg.owner_chat_id && document.getElementById('tgInputOwnerChatId')) document.getElementById('tgInputOwnerChatId').value = cfg.owner_chat_id;
         if (cfg.allowed_senders) document.getElementById('tgInputAllowedSenders').value = cfg.allowed_senders.join(", ");
         if (typeof renderTgShareholders === 'function') renderTgShareholders(cfg.shareholders || []);
@@ -11086,6 +11133,7 @@ function resetTable() {
 
       const payload = {
         bot_token: document.getElementById('tgInputBotToken').value.trim(),
+        zalo_enabled: document.getElementById('tgCheckZaloEnabled') ? document.getElementById('tgCheckZaloEnabled').checked : true,
         owner_chat_id: document.getElementById('tgInputOwnerChatId')?.value?.trim() || "",
         allowed_senders: allowedList,
         shareholders: shareholdersList,
@@ -13150,6 +13198,166 @@ function resetTable() {
         }, 30000);
       }
       window.toggleBotTokenVisibility = toggleBotTokenVisibility;
+
+      // ==================== KÊNH ZALO WEB (QR LOGIN + DANH BẠ + SONG SONG TELEGRAM) ====================
+      let _zaloQrPollTimer = null;
+
+      function stopZaloQrPolling() {
+        if (_zaloQrPollTimer) {
+          clearInterval(_zaloQrPollTimer);
+          _zaloQrPollTimer = null;
+        }
+      }
+
+      async function refreshZaloStatus(autoStart = false) {
+        const badge = document.getElementById('zaloStatusBadge');
+        const qrBox = document.getElementById('zaloQrContainer');
+        const qrImg = document.getElementById('zaloQrImage');
+        const qrHint = document.getElementById('zaloQrHint');
+        if (!badge) return;
+        try {
+          const res = await callBotApi(`/api/zalo/status?auto_start=${autoStart ? '1' : '0'}`, { timeout: 6000 });
+          const st = await res.json().catch(() => ({}));
+          if (st.connected) {
+            stopZaloQrPolling();
+            if (qrBox) qrBox.classList.add('hidden');
+            badge.textContent = `🟢 Đã đăng nhập Zalo: ${st.self_name || st.self_uid || 'Online'}`;
+            badge.className = "text-[11px] font-bold px-2 py-0.5 rounded-xs bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700";
+          } else if (st.status === 'waiting_scan' && st.qr_base64) {
+            badge.textContent = "📷 Đang chờ quét mã QR Zalo...";
+            badge.className = "text-[11px] font-bold px-2 py-0.5 rounded-xs bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 border border-amber-300 dark:border-amber-700";
+            if (qrBox && qrImg) {
+              qrImg.src = st.qr_base64;
+              qrBox.classList.remove('hidden');
+            }
+            if (qrHint) qrHint.textContent = "Mở ứng dụng Zalo trên điện thoại → Quét mã QR này để đăng nhập.";
+          } else if (st.status === 'scanned') {
+            badge.textContent = `📱 Đã quét (${st.scanned_name || 'Zalo'}) — Bấm Xác nhận trên điện thoại!`;
+            badge.className = "text-[11px] font-bold px-2 py-0.5 rounded-xs bg-sky-100 dark:bg-sky-900/40 text-sky-700 dark:text-sky-300 border border-sky-300 dark:border-sky-700";
+            if (qrHint) qrHint.textContent = "Đã quét thành công! Hãy bấm nút Xác nhận đăng nhập trên điện thoại Zalo.";
+          } else if (st.status === 'expired' || st.status === 'declined' || st.status === 'error') {
+            stopZaloQrPolling();
+            if (qrBox) qrBox.classList.add('hidden');
+            badge.textContent = `⚠️ ${st.error || 'Chưa kết nối Zalo Web'}`;
+            badge.className = "text-[11px] font-bold px-2 py-0.5 rounded-xs bg-rose-100 dark:bg-rose-900/40 text-rose-700 dark:text-rose-300 border border-rose-300 dark:border-rose-700";
+          } else {
+            badge.textContent = st.has_saved_session ? "🟡 Có phiên Zalo cũ — Bấm Quét QR hoặc Bật Bot để nối lại" : "⚪ Chưa đăng nhập Zalo Web";
+            badge.className = "text-[11px] font-bold px-2 py-0.5 rounded-xs bg-slate-100 dark:bg-dark-800 text-slate-600 dark:text-slate-300 border border-slate-300 dark:border-slate-600";
+          }
+        } catch (e) {
+          badge.textContent = "⚪ Không kiểm tra được Zalo Bridge";
+        }
+      }
+      window.refreshZaloStatus = refreshZaloStatus;
+
+      async function startZaloQrLogin() {
+        const badge = document.getElementById('zaloStatusBadge');
+        if (badge) badge.textContent = "⏳ Đang khởi tạo mã QR Zalo Web...";
+        try {
+          const res = await callBotApi("/api/zalo/login_qr", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: "{}",
+            timeout: 12000
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || !data.success) {
+            alert("Không thể khởi tạo mã QR Zalo: " + (data.error || ("HTTP " + res.status)));
+            return;
+          }
+          stopZaloQrPolling();
+          await refreshZaloStatus(false);
+          _zaloQrPollTimer = setInterval(() => refreshZaloStatus(false), 2000);
+        } catch (e) {
+          alert("Lỗi khởi tạo Zalo Web QR: " + e.message);
+        }
+      }
+      window.startZaloQrLogin = startZaloQrLogin;
+
+      async function logoutZaloWeb() {
+        if (!confirm("Bạn có chắc muốn đăng xuất phiên Zalo Web hiện tại?")) return;
+        stopZaloQrPolling();
+        try {
+          await callBotApi("/api/zalo/logout", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: "{}"
+          });
+          const qrBox = document.getElementById('zaloQrContainer');
+          if (qrBox) qrBox.classList.add('hidden');
+          await refreshZaloStatus(false);
+        } catch (e) {
+          alert("Lỗi đăng xuất Zalo: " + e.message);
+        }
+      }
+      window.logoutZaloWeb = logoutZaloWeb;
+
+      function assignZaloContact(zId, role) {
+        if (role === 'contractor') {
+          const inp = document.getElementById('tgInputTargetRecipient');
+          if (inp) inp.value = zId;
+          alert(`Đã chọn ${zId} làm Chủ thầu! Hãy bấm "Lưu Kết Nối & Phân Quyền".`);
+        } else if (role === 'client') {
+          const inp = document.getElementById('tgInputAllowedSenders');
+          if (inp) {
+            const cur = inp.value.split(',').map(s => s.trim()).filter(Boolean);
+            if (!cur.includes(zId)) cur.push(zId);
+            inp.value = cur.join(', ');
+          }
+          alert(`Đã thêm ${zId} vào danh sách Khách được phép gửi! Hãy bấm "Lưu Kết Nối & Phân Quyền".`);
+        }
+      }
+      window.assignZaloContact = assignZaloContact;
+
+      async function toggleZaloContacts() {
+        const box = document.getElementById('zaloContactsContainer');
+        if (!box) return;
+        if (!box.classList.contains('hidden')) {
+          box.classList.add('hidden');
+          return;
+        }
+        box.classList.remove('hidden');
+        box.innerHTML = `<div class="text-slate-500 italic">⏳ Đang tải danh bạ & nhóm Zalo...</div>`;
+        try {
+          const res = await callBotApi("/api/zalo/contacts", { timeout: 15000 });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || !data.success) {
+            box.innerHTML = `<div class="text-rose-600 font-semibold">⚠️ ${data.error || 'Hãy đăng nhập Zalo Web trước.'}</div>`;
+            return;
+          }
+          const friends = data.friends || [];
+          const groups = data.groups || [];
+          if (friends.length === 0 && groups.length === 0) {
+            box.innerHTML = `<div class="text-slate-500 italic">Chưa tải được bạn bè/nhóm nào.</div>`;
+            return;
+          }
+          const renderItem = (item, icon) => `
+            <div class="flex items-center justify-between gap-1.5 py-1 border-b border-slate-100 dark:border-slate-800 last:border-0">
+              <div class="min-w-0 truncate">
+                <span class="font-bold text-slate-800 dark:text-slate-100">${icon} ${escapeHtmlChat(item.name)}</span>
+                <span class="text-[10px] font-mono text-slate-500 ml-1">${escapeHtmlChat(item.id)}</span>
+              </div>
+              <div class="flex items-center gap-1 shrink-0">
+                <button type="button" onclick="assignZaloContact('${item.id.replace(/'/g, "\\'")}', 'contractor')" class="px-1.5 py-0.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xs text-[10px] font-bold cursor-pointer">Chủ thầu</button>
+                <button type="button" onclick="assignZaloContact('${item.id.replace(/'/g, "\\'")}', 'client')" class="px-1.5 py-0.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xs text-[10px] font-bold cursor-pointer">+ Khách</button>
+              </div>
+            </div>
+          `;
+          let html = '';
+          if (groups.length) {
+            html += `<div class="font-bold text-blue-700 dark:text-blue-300 text-[10px] uppercase mt-0.5">Nhóm Zalo (${groups.length})</div>`;
+            html += groups.map(g => renderItem(g, '👥')).join('');
+          }
+          if (friends.length) {
+            html += `<div class="font-bold text-blue-700 dark:text-blue-300 text-[10px] uppercase mt-1.5">Bạn bè Zalo (${friends.length})</div>`;
+            html += friends.slice(0, 80).map(f => renderItem(f, '👤')).join('');
+          }
+          box.innerHTML = html;
+        } catch (e) {
+          box.innerHTML = `<div class="text-rose-600">Lỗi tải danh bạ Zalo: ${e.message}</div>`;
+        }
+      }
+      window.toggleZaloContacts = toggleZaloContacts;
 
       // Nút Bật/Tắt Bot (Tự động <-> Treo chờ duyệt)
       const btnToggle = document.getElementById('btnToggleBotRun');

@@ -1,0 +1,25 @@
+# Git ignore for Z8 Project
+git/
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Temporary and backup files
+*.tmp
+*.bak
+telegram_bot/backups/
+telegram_bot/bot_activity.log
+telegram_bot/telegram_service.lock
+
+# Build artifacts
+build/
+dist/
+*.spec
+*.obj
+*.pdb
+*.suo
+*.user
+
+# Local runtime data (keep templates / config structure)
+telegram_bot/*.tmp.json
+*.apk
