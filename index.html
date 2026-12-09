@@ -185,7 +185,7 @@
       <div class="w-6 h-6 bg-white text-excel-800 rounded flex items-center justify-center font-black text-xs shadow-xs">3</div>
       
       <button id="logoButton" class="group flex items-center gap-1.5 focus:outline-none cursor-pointer">
-        <span class="text-base font-black text-white tracking-wide">Z8™</span>
+        <span id="mainHeaderBrandName" class="text-base font-black text-white tracking-wide">Z8™</span>
         <span class="text-[10px] bg-emerald-900/60 text-emerald-200 px-1.5 py-0.5 rounded font-mono border border-emerald-700/50">PRO</span>
       </button>
     </div>
@@ -7352,7 +7352,7 @@ function resetTable() {
         <div class="flex items-center gap-1.5 min-w-0">
           <i class="fa-brands fa-telegram text-sky-400 text-base shrink-0"></i>
           <h2 class="text-xs sm:text-sm font-bold text-white tracking-wide truncate uppercase">
-            <span>BOT</span>
+            <span id="botHeaderBrandName">BOT</span>
           </h2>
         </div>
       </div>
@@ -7369,6 +7369,10 @@ function resetTable() {
             <i class="fa-solid fa-play text-[10px]"></i>
             <span id="lblToggleBotRun">Bật (tự động)</span>
           </button>
+          <button type="button" onclick="openQuickSetupWizard(false)" class="px-2 py-1 bg-amber-600 hover:bg-amber-500 active:bg-amber-700 text-white border border-amber-700 rounded-xs text-xs font-bold flex items-center gap-1 cursor-pointer shrink-0" title="Mở Bảng Thiết Lập Nhanh Web Tool">
+            <i class="fa-solid fa-bolt text-[10px]"></i>
+            <span class="hidden sm:inline">Thiết lập nhanh</span>
+          </button>
           <button id="btnLockTgModal" type="button" onclick="lockTgModal()" class="px-2 py-1 bg-slate-700 hover:bg-slate-600 active:bg-slate-800 text-slate-200 border border-slate-600 rounded-xs text-xs font-semibold flex items-center gap-1 cursor-pointer shrink-0" title="Khóa cài đặt ngay">
             <i class="fa-solid fa-lock text-[10px]"></i>
             <span class="hidden sm:inline">Khóa</span>
@@ -7383,7 +7387,7 @@ function resetTable() {
         <i class="fa-solid fa-shield-halved text-sky-600"></i>
       </div>
       <div>
-        <h3 class="font-bold text-sm sm:text-base text-slate-800 dark:text-white uppercase tracking-wide">Quản Trị Bot</h3>
+        <h3 id="botLockBrandTitle" class="font-bold text-sm sm:text-base text-slate-800 dark:text-white uppercase tracking-wide">Quản Trị Bot</h3>
       </div>
       <form id="formTgModalUnlock" onsubmit="event.preventDefault(); submitTgModalUnlock();" class="space-y-3 text-left">
         <div class="relative">
@@ -7978,9 +7982,39 @@ function resetTable() {
             
             <!-- CỘT 1: KẾT NỐI MÁY CHỦ & CHỦ BOT -->
             <div class="bg-white dark:bg-dark-800 p-3 rounded-xs border border-slate-300 dark:border-slate-700 space-y-2.5">
-              <span class="font-bold text-slate-800 dark:text-slate-200 block text-xs uppercase tracking-wide border-b pb-1 border-slate-200 dark:border-slate-700 flex items-center gap-1.5">
-                <i class="fa-solid fa-plug text-sky-600"></i> 1. Kết Nối Máy Chủ &amp; Phân Quyền
-              </span>
+              <div class="border-b pb-1 border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2">
+                <span class="font-bold text-slate-800 dark:text-slate-200 text-xs uppercase tracking-wide flex items-center gap-1.5">
+                  <i class="fa-solid fa-plug text-sky-600"></i> 1. Kết Nối Máy Chủ &amp; Phân Quyền
+                </span>
+                <button type="button" onclick="openQuickSetupWizard(false)" class="px-2 py-0.5 bg-amber-500 hover:bg-amber-600 text-white rounded-xs text-[11px] font-bold flex items-center gap-1 cursor-pointer shadow-2xs" title="Mở Bảng Thiết Lập Nhanh Web Tool">
+                  <i class="fa-solid fa-bolt"></i> Thiết lập nhanh
+                </button>
+              </div>
+
+              <!-- Tên Web Tool & Chế độ kênh -->
+              <div class="p-2 bg-slate-50 dark:bg-dark-900 rounded-xs border border-slate-200 dark:border-slate-700 space-y-2">
+                <div class="flex flex-col sm:flex-row sm:items-center gap-1.5">
+                  <label class="text-xs font-bold text-slate-700 dark:text-slate-300 shrink-0">🏷️ Tên Web Tool:</label>
+                  <input type="text" id="tgInputToolName" value="Z8™" placeholder="VD: Bảng A88 / Z8™" class="flex-1 border border-slate-300 dark:border-slate-600 rounded-xs px-2 py-1 text-xs bg-white dark:bg-dark-800 font-bold">
+                </div>
+                <div class="space-y-1">
+                  <div class="text-[11px] font-bold text-slate-700 dark:text-slate-300">📡 Chế độ kênh hoạt động:</div>
+                  <div class="grid grid-cols-3 gap-1.5 text-[11px]">
+                    <label class="flex items-center justify-center gap-1 p-1.5 rounded-xs border border-slate-300 dark:border-slate-600 bg-white dark:bg-dark-800 cursor-pointer font-semibold">
+                      <input type="radio" name="tgChannelMode" value="both" checked onchange="onTgChannelModeChanged(this.value)" class="form-radio text-emerald-600">
+                      <span>⚡ Song song</span>
+                    </label>
+                    <label class="flex items-center justify-center gap-1 p-1.5 rounded-xs border border-slate-300 dark:border-slate-600 bg-white dark:bg-dark-800 cursor-pointer font-semibold">
+                      <input type="radio" name="tgChannelMode" value="zalo" onchange="onTgChannelModeChanged(this.value)" class="form-radio text-blue-600">
+                      <span>💬 Chỉ Zalo</span>
+                    </label>
+                    <label class="flex items-center justify-center gap-1 p-1.5 rounded-xs border border-slate-300 dark:border-slate-600 bg-white dark:bg-dark-800 cursor-pointer font-semibold">
+                      <input type="radio" name="tgChannelMode" value="telegram" onchange="onTgChannelModeChanged(this.value)" class="form-radio text-sky-600">
+                      <span>✈️ Chỉ Tele</span>
+                    </label>
+                  </div>
+                </div>
+              </div>
 
               <!-- Backend API URL -->
               <div>
@@ -8008,7 +8042,7 @@ function resetTable() {
               </div>
 
               <!-- Bot Token -->
-              <div>
+              <div id="tgSettingsTelegramBox">
                 <label class="block font-bold text-slate-700 dark:text-slate-300 mb-1 text-xs">
                   Telegram Bot Token: <span class="text-rose-500">*</span>
                 </label>
@@ -8025,7 +8059,7 @@ function resetTable() {
               </div>
 
               <!-- KÊNH ZALO WEB (ĐĂNG NHẬP QR — CHẠY SONG SONG TELEGRAM) -->
-              <div class="bg-blue-50/70 dark:bg-blue-950/20 p-2.5 rounded-xs border border-blue-200 dark:border-blue-800/60 space-y-2">
+              <div id="tgSettingsZaloBox" class="bg-blue-50/70 dark:bg-blue-950/20 p-2.5 rounded-xs border border-blue-200 dark:border-blue-800/60 space-y-2">
                 <div class="flex items-center justify-between flex-wrap gap-1.5">
                   <label class="font-bold text-blue-900 dark:text-blue-200 flex items-center gap-1.5 text-xs">
                     <i class="fa-solid fa-comments text-blue-600"></i>
@@ -9431,9 +9465,17 @@ function resetTable() {
         const cfg = await res.json();
 
         if (document.getElementById('tgInputApiUrl')) document.getElementById('tgInputApiUrl').value = TG_BOT_API;
+        const toolNameVal = String(cfg.tool_name || 'Z8™').trim() || 'Z8™';
+        if (document.getElementById('tgInputToolName')) document.getElementById('tgInputToolName').value = toolNameVal;
+        const chMode = ['zalo', 'telegram', 'both'].includes(cfg.channel_mode)
+          ? cfg.channel_mode
+          : (cfg.zalo_enabled === false ? 'telegram' : 'both');
+        const chRadio = document.querySelector(`input[name="tgChannelMode"][value="${chMode}"]`);
+        if (chRadio) chRadio.checked = true;
+        if (typeof applyToolBranding === 'function') applyToolBranding(toolNameVal, chMode);
         if (cfg.bot_token) document.getElementById('tgInputBotToken').value = cfg.bot_token;
         if (document.getElementById('tgCheckZaloEnabled')) {
-          document.getElementById('tgCheckZaloEnabled').checked = (cfg.zalo_enabled !== false);
+          document.getElementById('tgCheckZaloEnabled').checked = (chMode === 'zalo' || chMode === 'both') && (cfg.zalo_enabled !== false);
         }
         if (typeof refreshZaloStatus === 'function') refreshZaloStatus(false);
         if (cfg.owner_chat_id && document.getElementById('tgInputOwnerChatId')) document.getElementById('tgInputOwnerChatId').value = cfg.owner_chat_id;
@@ -11197,9 +11239,15 @@ function resetTable() {
       const cleanupHours = parseFloat(document.getElementById('tgInputCleanupHours').value) || 24;
       const retentionHours = parseFloat(document.getElementById('tgInputRetentionHours')?.value ?? document.getElementById('tgInboxRetentionHours')?.value ?? document.getElementById('tgInputRetentionDays')?.value) || 0;
 
+      const selectedChMode = document.querySelector('input[name="tgChannelMode"]:checked')?.value || 'both';
+      const toolNameSave = document.getElementById('tgInputToolName')?.value?.trim() || 'Z8™';
       const payload = {
+        tool_name: toolNameSave,
+        channel_mode: selectedChMode,
+        telegram_enabled: (selectedChMode === 'telegram' || selectedChMode === 'both'),
         bot_token: document.getElementById('tgInputBotToken').value.trim(),
-        zalo_enabled: document.getElementById('tgCheckZaloEnabled') ? document.getElementById('tgCheckZaloEnabled').checked : true,
+        zalo_enabled: (selectedChMode === 'zalo' || selectedChMode === 'both') && (document.getElementById('tgCheckZaloEnabled') ? document.getElementById('tgCheckZaloEnabled').checked : true),
+        setup_completed: true,
         owner_chat_id: document.getElementById('tgInputOwnerChatId')?.value?.trim() || "",
         allowed_senders: allowedList,
         shareholders: shareholdersList,
@@ -11278,6 +11326,7 @@ function resetTable() {
             }
             if (errs.length) limitWarn = "\n\nLưu ý luật hạn mức số có lỗi:\n" + errs.join("\n");
           } catch (e) {}
+          if (typeof applyToolBranding === 'function') applyToolBranding(toolNameSave, selectedChMode);
           alert("Lưu cấu hình Telegram Bot & Giờ tự động xóa thành công!" + limitWarn);
           checkTgBotStatus();
         } else if (res.status === 401) {
@@ -13786,10 +13835,14 @@ function resetTable() {
             const data = await res.json();
             if (res.ok && data.success) {
               const failedList = (data.details || []).filter(d => !d.ok);
+              const warnList = (data.details || []).filter(d => d.ok && d.error);
               const errNote = failedList.length
                 ? '\n\n⚠️ Lỗi gửi:\n' + failedList.map(d => `- ${d.recipient}: ${d.error}`).join('\n')
                 : '';
-              alert(`✅ Đã gửi bảng KQXS ngày ${data.date}${data.has_image ? ' (kèm ảnh 27 giải & Đầu-Lô tô)' : ''} tới ${data.sent}/${data.total} người nhận!${errNote}`);
+              const warnNote = warnList.length
+                ? '\n\nℹ️ Lưu ý:\n' + warnList.map(d => `- ${d.recipient}: ${d.error}`).join('\n')
+                : '';
+              alert(`✅ Đã gửi bảng KQXS ngày ${data.date}${data.has_image ? ' (kèm ảnh 27 giải & Đầu-Lô tô)' : ''} tới ${data.sent}/${data.total} người nhận!${warnNote}${errNote}`);
             } else {
               alert(`⚠️ Không gửi được KQXS: ${data.error || 'Lỗi không xác định'}`);
             }
@@ -14968,8 +15021,613 @@ function resetTable() {
 
       // Định kỳ kiểm tra trạng thái Bot & Tự làm mới Hộp Thư mỗi 2.5 giây
       checkTgBotStatus();
+      if (typeof checkFirstTimeSetupOnLoad === 'function') checkFirstTimeSetupOnLoad();
       tgStatusInterval = setInterval(checkTgBotStatus, 2500);
     });
+  </script>
+
+  <!-- ==================== MODAL THIẾT LẬP NHANH WEB TOOL ==================== -->
+  <div id="quickSetupWizardModal" class="hidden fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4">
+    <div class="w-full max-w-2xl bg-white dark:bg-dark-800 rounded-sm shadow-2xl border border-slate-300 dark:border-slate-700 flex flex-col max-h-[94vh] overflow-hidden">
+      <!-- Header -->
+      <div class="bg-[#1e293b] text-white px-4 py-3 flex items-center justify-between gap-2 border-b border-slate-700 shrink-0">
+        <div class="flex items-center gap-2 min-w-0">
+          <span class="w-7 h-7 rounded-xs bg-amber-500 text-slate-950 flex items-center justify-center font-black text-sm shrink-0">⚡</span>
+          <div class="min-w-0">
+            <h3 class="text-sm sm:text-base font-bold uppercase tracking-wide truncate">Bảng Thiết Lập Nhanh Web Tool</h3>
+            <p id="qsFirstRunNotice" class="text-[11px] text-amber-300 truncate">Thiết lập nhanh từ A–Z cho máy chủ mới chỉ trong vài bước</p>
+          </div>
+        </div>
+        <button type="button" onclick="dismissQuickSetupWizard()" class="px-2.5 py-1 bg-slate-700 hover:bg-slate-600 text-slate-200 rounded-xs text-xs font-semibold cursor-pointer shrink-0">
+          Bỏ qua
+        </button>
+      </div>
+
+      <!-- Step Indicator Bar -->
+      <div class="bg-slate-100 dark:bg-dark-900 px-3 py-2 border-b border-slate-200 dark:border-slate-700 grid grid-cols-5 gap-1 text-[10.5px] sm:text-xs font-bold shrink-0">
+        <button type="button" onclick="qsGoToStep(1)" id="qsStepPill1" class="qs-step-pill py-1.5 px-1 rounded-xs border text-center cursor-pointer truncate">1. Tên &amp; MK</button>
+        <button type="button" onclick="qsGoToStep(2)" id="qsStepPill2" class="qs-step-pill py-1.5 px-1 rounded-xs border text-center cursor-pointer truncate">2. Chế độ</button>
+        <button type="button" onclick="qsGoToStep(3)" id="qsStepPill3" class="qs-step-pill py-1.5 px-1 rounded-xs border text-center cursor-pointer truncate">3. Kết nối</button>
+        <button type="button" onclick="qsGoToStep(4)" id="qsStepPill4" class="qs-step-pill py-1.5 px-1 rounded-xs border text-center cursor-pointer truncate">4. Quyền &amp; Giữ</button>
+        <button type="button" onclick="qsGoToStep(5)" id="qsStepPill5" class="qs-step-pill py-1.5 px-1 rounded-xs border text-center cursor-pointer truncate">5. Tùy chọn</button>
+      </div>
+
+      <!-- Body -->
+      <div class="p-4 overflow-y-auto flex-1 space-y-4 text-xs">
+        <!-- STEP 1 -->
+        <div id="qsStepPanel1" class="qs-step-panel space-y-3">
+          <div>
+            <label class="block font-bold text-slate-700 dark:text-slate-200 mb-1">🏷️ Tên Web Tool / Tên Bảng hiển thị:</label>
+            <input type="text" id="qsToolName" value="Z8™" placeholder="VD: Bảng Lộc Phát / Z8™" class="w-full border border-slate-300 dark:border-slate-600 rounded-xs px-3 py-2 text-sm font-bold bg-slate-50 dark:bg-dark-900">
+            <p class="text-[11px] text-slate-500 mt-1">Tên này sẽ hiển thị trên tiêu đề trang Web và thanh điều khiển Bot.</p>
+          </div>
+          <div id="qsCurrentPasswordBox" class="hidden">
+            <label class="block font-bold text-slate-700 dark:text-slate-200 mb-1">🔑 Mật khẩu quản trị hiện tại:</label>
+            <input type="password" id="qsCurrentPassword" placeholder="Nhập mật khẩu hiện tại để xác thực..." class="w-full border border-slate-300 dark:border-slate-600 rounded-xs px-3 py-2 text-xs font-mono bg-slate-50 dark:bg-dark-900">
+          </div>
+          <div>
+            <label class="block font-bold text-slate-700 dark:text-slate-200 mb-1">🔒 Đặt mật khẩu Admin mới (để trống nếu giữ nguyên):</label>
+            <input type="password" id="qsNewPassword" placeholder="Tối thiểu 4 ký tự (mặc định đang là 123456)" class="w-full border border-slate-300 dark:border-slate-600 rounded-xs px-3 py-2 text-xs font-mono bg-slate-50 dark:bg-dark-900">
+          </div>
+          <div class="p-2.5 rounded-xs bg-teal-50/70 dark:bg-teal-950/20 border border-teal-200 dark:border-teal-800 flex items-center justify-between gap-2 flex-wrap">
+            <span class="text-[11px] text-teal-900 dark:text-teal-200 font-semibold">Đã có file backup danh bạ cũ (.json)?</span>
+            <button type="button" onclick="triggerImportContacts()" class="px-2.5 py-1 bg-teal-600 hover:bg-teal-500 text-white rounded-xs text-[11px] font-bold cursor-pointer">
+              <i class="fa-solid fa-upload"></i> Nạp nhanh Danh bạ &amp; KQXS
+            </button>
+          </div>
+        </div>
+
+        <!-- STEP 2 -->
+        <div id="qsStepPanel2" class="qs-step-panel hidden space-y-3">
+          <div class="font-bold text-slate-700 dark:text-slate-200">📡 Chọn chế độ kênh hoạt động của Bot:</div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <button type="button" onclick="qsSelectChannelMode('both')" id="qsModeCardBoth" class="qs-mode-card p-3 rounded-xs border-2 text-left space-y-1 cursor-pointer transition">
+              <div class="font-bold text-sm text-emerald-700 dark:text-emerald-300">⚡ Song song</div>
+              <div class="text-[11px] font-semibold text-slate-700 dark:text-slate-200">Zalo Web + Telegram</div>
+              <p class="text-[10.5px] text-slate-500">Chạy cả 2 kênh cùng lúc, nhận khách từ Zalo lẫn Telegram.</p>
+            </button>
+            <button type="button" onclick="qsSelectChannelMode('zalo')" id="qsModeCardZalo" class="qs-mode-card p-3 rounded-xs border-2 text-left space-y-1 cursor-pointer transition">
+              <div class="font-bold text-sm text-blue-700 dark:text-blue-300">💬 Chỉ Zalo</div>
+              <div class="text-[11px] font-semibold text-slate-700 dark:text-slate-200">Quét QR Zalo Web</div>
+              <p class="text-[10.5px] text-slate-500">Không cần Token Telegram, chỉ lắng nghe &amp; trả lời qua Zalo.</p>
+            </button>
+            <button type="button" onclick="qsSelectChannelMode('telegram')" id="qsModeCardTelegram" class="qs-mode-card p-3 rounded-xs border-2 text-left space-y-1 cursor-pointer transition">
+              <div class="font-bold text-sm text-sky-700 dark:text-sky-300">✈️ Chỉ Telegram</div>
+              <div class="text-[11px] font-semibold text-slate-700 dark:text-slate-200">Dùng Bot Token</div>
+              <p class="text-[10.5px] text-slate-500">Chạy thuần Telegram Bot, tắt cầu nối Zalo Web.</p>
+            </button>
+          </div>
+          <input type="hidden" id="qsChannelModeVal" value="both">
+        </div>
+
+        <!-- STEP 3 -->
+        <div id="qsStepPanel3" class="qs-step-panel hidden space-y-3">
+          <div id="qsStep3TelegramBox" class="p-3 rounded-xs bg-sky-50/70 dark:bg-sky-950/20 border border-sky-200 dark:border-sky-800 space-y-2">
+            <div class="font-bold text-sky-900 dark:text-sky-200 flex items-center gap-1.5">
+              <i class="fa-brands fa-telegram text-sky-600"></i> 1. Token Telegram Bot:
+            </div>
+            <div class="flex gap-1.5">
+              <input type="password" id="qsBotToken" placeholder="Dán Token từ @BotFather (VD: 123456:ABC...)" class="flex-1 border border-slate-300 dark:border-slate-600 rounded-xs px-2.5 py-1.5 text-xs bg-white dark:bg-dark-900 font-mono">
+              <button type="button" onclick="const i=document.getElementById('qsBotToken'); i.type=(i.type==='password'?'text':'password');" class="px-2 py-1 border border-slate-300 dark:border-slate-600 rounded-xs bg-white dark:bg-dark-800 cursor-pointer" title="Ẩn/Hiện Token">
+                <i class="fa-solid fa-eye"></i>
+              </button>
+              <button type="button" id="qsBtnTestToken" onclick="qsTestTelegramToken()" class="px-3 py-1 bg-sky-600 hover:bg-sky-500 text-white rounded-xs font-bold cursor-pointer">
+                Test Token
+              </button>
+            </div>
+            <p id="qsTestTokenResult" class="text-[11px] font-semibold hidden"></p>
+          </div>
+
+          <div id="qsStep3ZaloBox" class="p-3 rounded-xs bg-blue-50/70 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-800 space-y-2">
+            <div class="flex items-center justify-between flex-wrap gap-2">
+              <span class="font-bold text-blue-900 dark:text-blue-200 flex items-center gap-1.5">
+                <i class="fa-solid fa-qrcode text-blue-600"></i> 2. Đăng nhập Zalo Web:
+              </span>
+              <span id="qsZaloStatusBadge" class="text-[11px] font-bold px-2 py-0.5 rounded-xs bg-slate-100 dark:bg-dark-800 border border-slate-300 dark:border-slate-600">⚪ Chưa kết nối</span>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" id="qsBtnStartZaloQr" onclick="qsStartZaloQr()" class="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xs font-bold text-xs flex items-center gap-1.5 cursor-pointer">
+                <i class="fa-solid fa-qrcode"></i> Quét QR Zalo
+              </button>
+              <button type="button" id="qsBtnReconnectZalo" onclick="qsReconnectZalo()" class="px-3 py-1.5 bg-white hover:bg-slate-100 dark:bg-dark-800 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-600 rounded-xs font-semibold text-xs cursor-pointer">
+                <i class="fa-solid fa-rotate"></i> Kết nối phiên cũ
+              </button>
+            </div>
+            <div id="qsZaloQrBox" class="hidden flex flex-col items-center gap-1.5 p-2 bg-white dark:bg-dark-900 rounded-xs border border-blue-200 dark:border-blue-800">
+              <img id="qsZaloQrImage" src="" alt="QR Zalo" class="w-44 h-44 object-contain border border-slate-200 rounded-xs">
+              <p id="qsZaloQrHint" class="text-[11px] font-semibold text-blue-700 dark:text-blue-300 text-center"></p>
+            </div>
+          </div>
+        </div>
+
+        <!-- STEP 4 -->
+        <div id="qsStepPanel4" class="qs-step-panel hidden space-y-3">
+          <div>
+            <label class="block font-bold text-slate-700 dark:text-slate-200 mb-1">👑 Chủ Bot (Owner Chat ID / @username / zalo:&lt;id&gt;):</label>
+            <input type="text" id="qsOwnerChatId" placeholder="VD: 123456789 hoặc @chubang88" class="w-full border border-slate-300 dark:border-slate-600 rounded-xs px-2.5 py-1.5 font-mono bg-slate-50 dark:bg-dark-900">
+          </div>
+          <div>
+            <label class="block font-bold text-slate-700 dark:text-slate-200 mb-1">🛸 Người nhận cược thừa (Chủ thầu):</label>
+            <input type="text" id="qsTargetRecipient" placeholder="Telegram ID / @username hoặc zalo:<uid> / zalog:<gid>" class="w-full border border-slate-300 dark:border-slate-600 rounded-xs px-2.5 py-1.5 font-mono bg-slate-50 dark:bg-dark-900">
+          </div>
+          <div>
+            <label class="block font-bold text-slate-700 dark:text-slate-200 mb-1">👥 Khách được phép gửi (mặc định * nhận tất cả):</label>
+            <input type="text" id="qsAllowedSenders" value="*" placeholder="* hoặc danh sách ID cách nhau bởi dấu phẩy" class="w-full border border-slate-300 dark:border-slate-600 rounded-xs px-2.5 py-1.5 font-mono bg-slate-50 dark:bg-dark-900">
+          </div>
+          <div class="p-2.5 rounded-xs bg-amber-50/60 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800 space-y-2">
+            <div class="flex items-center justify-between flex-wrap gap-2">
+              <span class="font-bold text-amber-900 dark:text-amber-200">🛡️ Mức giữ lại nhanh cho Bot:</span>
+              <div class="flex items-center gap-3 text-[11px] font-semibold">
+                <label class="flex items-center gap-1 cursor-pointer"><input type="radio" name="qsRetainType" value="money" checked> Tiền (k / đ)</label>
+                <label class="flex items-center gap-1 cursor-pointer"><input type="radio" name="qsRetainType" value="percentage"> Phần trăm (%)</label>
+              </div>
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <div><label class="block text-[10px] font-bold text-slate-500">Giữ Đề</label><input type="number" id="qsRetainDe" value="0" class="w-full border border-slate-300 dark:border-slate-600 rounded-xs px-2 py-1 font-mono bg-white dark:bg-dark-900"></div>
+              <div><label class="block text-[10px] font-bold text-slate-500">Giữ Lô</label><input type="number" id="qsRetainLo" value="0" class="w-full border border-slate-300 dark:border-slate-600 rounded-xs px-2 py-1 font-mono bg-white dark:bg-dark-900"></div>
+              <div><label class="block text-[10px] font-bold text-slate-500">Giữ 3C</label><input type="number" id="qsRetain3c" value="0" class="w-full border border-slate-300 dark:border-slate-600 rounded-xs px-2 py-1 font-mono bg-white dark:bg-dark-900"></div>
+              <div><label class="block text-[10px] font-bold text-slate-500">Giữ Xiên</label><input type="number" id="qsRetainX" value="0" class="w-full border border-slate-300 dark:border-slate-600 rounded-xs px-2 py-1 font-mono bg-white dark:bg-dark-900"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- STEP 5 -->
+        <div id="qsStepPanel5" class="qs-step-panel hidden space-y-2.5">
+          <div class="flex items-center gap-4 p-2 rounded-xs bg-slate-50 dark:bg-dark-900 border border-slate-200 dark:border-slate-700 font-semibold">
+            <span>🚀 Chế độ đẩy cược:</span>
+            <label class="flex items-center gap-1 cursor-pointer"><input type="radio" name="qsMode" id="qsModeInstant" value="instant" checked> Bắn cược tức thì</label>
+            <label class="flex items-center gap-1 cursor-pointer"><input type="radio" name="qsMode" id="qsModeBatch" value="batch"> Gom bảng (Thủ công)</label>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+            <label class="flex items-center gap-2 p-1.5 rounded-xs hover:bg-slate-50 dark:hover:bg-dark-700 cursor-pointer"><input type="checkbox" id="qsAutoReply" checked> Tự động nhắn 'Ok' cho khách</label>
+            <label class="flex items-center gap-2 p-1.5 rounded-xs hover:bg-slate-50 dark:hover:bg-dark-700 cursor-pointer"><input type="checkbox" id="qsAutoForward" checked> Tự động bắn cược thừa cho thầu</label>
+            <label class="flex items-center gap-2 p-1.5 rounded-xs hover:bg-slate-50 dark:hover:bg-dark-700 cursor-pointer"><input type="checkbox" id="qsCheckAck" checked> Cảnh báo thầu chưa nhận (sau 3p)</label>
+            <label class="flex items-center gap-2 p-1.5 rounded-xs hover:bg-slate-50 dark:hover:bg-dark-700 cursor-pointer"><input type="checkbox" id="qsAutoSettle1835" checked> Tự chốt tiền KQXS lúc 18h35</label>
+            <label class="flex items-center gap-2 p-1.5 rounded-xs hover:bg-slate-50 dark:hover:bg-dark-700 cursor-pointer"><input type="checkbox" id="qsForwardContractor"> Forward tin Thầu về Chủ Bot</label>
+            <label class="flex items-center gap-2 p-1.5 rounded-xs hover:bg-slate-50 dark:hover:bg-dark-700 cursor-pointer"><input type="checkbox" id="qsForwardClient"> Forward Khách ↔ Bot về Chủ Bot</label>
+            <label class="flex items-center gap-2 p-1.5 rounded-xs hover:bg-slate-50 dark:hover:bg-dark-700 cursor-pointer"><input type="checkbox" id="qsOkDetailClient"> Kèm chi tiết số khi Ok Khách</label>
+            <label class="flex items-center gap-2 p-1.5 rounded-xs hover:bg-slate-50 dark:hover:bg-dark-700 cursor-pointer"><input type="checkbox" id="qsOkDetailContractor"> Kèm chi tiết số khi Ok Thầu</label>
+            <label class="flex items-center gap-2 p-1.5 rounded-xs hover:bg-slate-50 dark:hover:bg-dark-700 cursor-pointer"><input type="checkbox" id="qsCancelDetailClient"> Kèm chi tiết số khi Hủy Khách</label>
+            <label class="flex items-center gap-2 p-1.5 rounded-xs hover:bg-slate-50 dark:hover:bg-dark-700 cursor-pointer"><input type="checkbox" id="qsCancelDetailContractor"> Kèm chi tiết số khi Hủy Thầu</label>
+          </div>
+          <div class="p-2.5 rounded-xs bg-emerald-50/70 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-800 space-y-1.5">
+            <label class="flex items-center gap-2 font-bold text-emerald-800 dark:text-emerald-300 cursor-pointer">
+              <input type="checkbox" id="qsAutoNotifyKqxs" checked> Tự động nhắn ảnh KQXS 27 giải khi có kết quả (~18h30)
+            </label>
+            <div class="flex gap-1.5">
+              <input type="text" id="qsKqxsRecipients" placeholder="Danh sách nhận KQXS (để trống = gửi Chủ Bot)" class="flex-1 border border-emerald-300 dark:border-emerald-700 rounded-xs px-2 py-1 font-mono bg-white dark:bg-dark-900">
+              <button type="button" onclick="triggerImportContacts()" class="px-2 py-1 bg-teal-600 hover:bg-teal-500 text-white rounded-xs font-semibold shrink-0 cursor-pointer">
+                📂 Nạp danh bạ
+              </button>
+            </div>
+          </div>
+          <label class="flex items-center gap-2 p-2 rounded-xs bg-sky-50 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-800 font-bold text-sky-800 dark:text-sky-200 cursor-pointer">
+            <input type="checkbox" id="qsStartBotNow" checked> 🚀 Tự động Bật Bot chạy ngay sau khi hoàn tất
+          </label>
+        </div>
+      </div>
+
+      <!-- Footer -->
+      <div class="bg-slate-100 dark:bg-dark-900 px-4 py-2.5 border-t border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2 shrink-0">
+        <button type="button" id="qsBtnPrev" onclick="qsPrevStep()" class="px-3 py-1.5 bg-white dark:bg-dark-800 hover:bg-slate-200 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-600 rounded-xs text-xs font-bold cursor-pointer">
+          ← Quay lại
+        </button>
+        <div class="flex items-center gap-2">
+          <button type="button" id="qsBtnNext" onclick="qsNextStep()" class="px-4 py-1.5 bg-sky-600 hover:bg-sky-500 text-white rounded-xs text-xs font-bold cursor-pointer">
+            Tiếp tục →
+          </button>
+          <button type="button" id="qsBtnFinish" onclick="submitQuickSetupWizard()" class="hidden px-4 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xs text-xs font-bold cursor-pointer shadow-sm">
+            🚀 Hoàn tất &amp; Áp dụng
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let qsCurrentStep = 1;
+    let qsZaloPollTimer = null;
+
+    function applyToolBranding(toolName, channelMode) {
+      const cleanName = String(toolName || 'Z8™').trim() || 'Z8™';
+      document.title = `☆ ${cleanName} ☆`;
+      const mainBrand = document.getElementById('mainHeaderBrandName');
+      if (mainBrand) mainBrand.textContent = cleanName;
+      const botBrand = document.getElementById('botHeaderBrandName');
+      if (botBrand) botBrand.textContent = `${cleanName} • BOT`;
+      const lockTitle = document.getElementById('botLockBrandTitle');
+      if (lockTitle) lockTitle.textContent = `QUẢN TRỊ BOT — ${cleanName}`;
+
+      if (channelMode) {
+        onTgChannelModeChanged(channelMode);
+      }
+    }
+    window.applyToolBranding = applyToolBranding;
+
+    function onTgChannelModeChanged(mode) {
+      const m = ['zalo', 'telegram', 'both'].includes(mode) ? mode : 'both';
+      const tgBox = document.getElementById('tgSettingsTelegramBox');
+      const zaloBox = document.getElementById('tgSettingsZaloBox');
+      const chkZalo = document.getElementById('tgCheckZaloEnabled');
+      if (tgBox) tgBox.classList.toggle('opacity-50', m === 'zalo');
+      if (zaloBox) zaloBox.classList.toggle('opacity-50', m === 'telegram');
+      if (chkZalo) chkZalo.checked = (m === 'zalo' || m === 'both');
+    }
+    window.onTgChannelModeChanged = onTgChannelModeChanged;
+
+    function qsSelectChannelMode(mode) {
+      const m = ['zalo', 'telegram', 'both'].includes(mode) ? mode : 'both';
+      const valEl = document.getElementById('qsChannelModeVal');
+      if (valEl) valEl.value = m;
+      const cards = {
+        both: document.getElementById('qsModeCardBoth'),
+        zalo: document.getElementById('qsModeCardZalo'),
+        telegram: document.getElementById('qsModeCardTelegram')
+      };
+      Object.entries(cards).forEach(([k, el]) => {
+        if (!el) return;
+        if (k === m) {
+          el.classList.add('border-emerald-500', 'bg-emerald-50/70', 'dark:bg-emerald-950/30', 'ring-2', 'ring-emerald-400/50');
+          el.classList.remove('border-slate-300', 'dark:border-slate-600');
+        } else {
+          el.classList.remove('border-emerald-500', 'bg-emerald-50/70', 'dark:bg-emerald-950/30', 'ring-2', 'ring-emerald-400/50');
+          el.classList.add('border-slate-300', 'dark:border-slate-600');
+        }
+      });
+      const tgBox = document.getElementById('qsStep3TelegramBox');
+      const zaloBox = document.getElementById('qsStep3ZaloBox');
+      if (tgBox) tgBox.classList.toggle('hidden', m === 'zalo');
+      if (zaloBox) zaloBox.classList.toggle('hidden', m === 'telegram');
+    }
+    window.qsSelectChannelMode = qsSelectChannelMode;
+
+    function qsStopZaloPoll() {
+      if (qsZaloPollTimer) {
+        clearInterval(qsZaloPollTimer);
+        qsZaloPollTimer = null;
+      }
+    }
+
+    async function qsPollZaloStatusOnce() {
+      const badge = document.getElementById('qsZaloStatusBadge');
+      const qrBox = document.getElementById('qsZaloQrBox');
+      const qrImg = document.getElementById('qsZaloQrImage');
+      const qrHint = document.getElementById('qsZaloQrHint');
+      try {
+        const res = await callBotApi("/api/zalo/status");
+        if (!res.ok) return;
+        const st = await res.json();
+        const connected = !!st.connected;
+        if (connected) {
+          if (badge) {
+            badge.textContent = `🟢 Đã đăng nhập: ${st.self_name || 'Zalo'} (${st.self_uid || ''})`;
+            badge.className = "text-[11px] font-bold px-2 py-0.5 rounded-xs bg-emerald-100 text-emerald-800 border border-emerald-300";
+          }
+          if (qrBox) qrBox.classList.add('hidden');
+          qsStopZaloPoll();
+          return;
+        }
+        if (st.qr_base64 && qrBox && qrImg) {
+          qrImg.src = st.qr_base64;
+          qrBox.classList.remove('hidden');
+          if (qrHint) qrHint.textContent = st.status === 'scanned'
+            ? `Đã quét (${st.scanned_name || 'Zalo'}) — Bấm Xác nhận trên điện thoại!`
+            : 'Mở Zalo trên điện thoại → Quét mã QR này để đăng nhập.';
+        }
+        if (badge && !connected) {
+          badge.textContent = st.status === 'waiting_scan' ? '🟡 Đang chờ quét QR...' : (st.error ? `🔴 ${st.error}` : '⚪ Chưa đăng nhập');
+        }
+      } catch (_) {}
+    }
+
+    function qsGoToStep(stepNum) {
+      const s = Math.max(1, Math.min(5, Number(stepNum) || 1));
+      qsCurrentStep = s;
+      for (let i = 1; i <= 5; i++) {
+        document.getElementById(`qsStepPanel${i}`)?.classList.toggle('hidden', i !== s);
+        const pill = document.getElementById(`qsStepPill${i}`);
+        if (pill) {
+          if (i === s) {
+            pill.className = "qs-step-pill py-1.5 px-1 rounded-xs border text-center cursor-pointer truncate bg-sky-600 text-white border-sky-700";
+          } else if (i < s) {
+            pill.className = "qs-step-pill py-1.5 px-1 rounded-xs border text-center cursor-pointer truncate bg-emerald-100 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800";
+          } else {
+            pill.className = "qs-step-pill py-1.5 px-1 rounded-xs border text-center cursor-pointer truncate bg-white dark:bg-dark-800 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-700";
+          }
+        }
+      }
+      document.getElementById('qsBtnPrev')?.classList.toggle('hidden', s === 1);
+      document.getElementById('qsBtnNext')?.classList.toggle('hidden', s === 5);
+      document.getElementById('qsBtnFinish')?.classList.toggle('hidden', s !== 5);
+
+      const mode = document.getElementById('qsChannelModeVal')?.value || 'both';
+      if (s === 3 && (mode === 'zalo' || mode === 'both')) {
+        qsPollZaloStatusOnce();
+        qsStopZaloPoll();
+        qsZaloPollTimer = setInterval(qsPollZaloStatusOnce, 2500);
+      } else {
+        qsStopZaloPoll();
+      }
+    }
+    window.qsGoToStep = qsGoToStep;
+
+    async function qsNextStep() {
+      if (qsCurrentStep === 1) {
+        const curPwd = document.getElementById('qsCurrentPassword')?.value?.trim() || '';
+        const newPwd = document.getElementById('qsNewPassword')?.value?.trim() || '';
+        const tName = document.getElementById('qsToolName')?.value?.trim() || 'Z8™';
+        if (newPwd && newPwd.length < 4) {
+          alert("Mật khẩu mới phải có ít nhất 4 ký tự!");
+          return;
+        }
+        try {
+          const r = await callBotApi("/api/bot/quick_setup/unlock", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              current_password: curPwd,
+              new_password: newPwd,
+              tool_name: tName
+            })
+          });
+          const d = await r.json().catch(() => ({}));
+          if (!r.ok || !d.success) {
+            alert(`⚠️ ${d.error || 'Chưa xác thực được mật khẩu quản trị!'}`);
+            return;
+          }
+          if (d.token) localStorage.setItem('tg_bot_admin_token', d.token);
+          if (newPwd) localStorage.setItem('tg_admin_password_cache', newPwd);
+          applyToolBranding(tName);
+        } catch (_) {}
+      }
+      qsGoToStep(qsCurrentStep + 1);
+    }
+    window.qsNextStep = qsNextStep;
+
+    function qsPrevStep() {
+      qsGoToStep(qsCurrentStep - 1);
+    }
+    window.qsPrevStep = qsPrevStep;
+
+    async function qsTestTelegramToken() {
+      const tok = document.getElementById('qsBotToken')?.value?.trim();
+      const outEl = document.getElementById('qsTestTokenResult');
+      if (!tok) {
+        alert("Vui lòng nhập Token Telegram Bot trước!");
+        return;
+      }
+      if (outEl) {
+        outEl.textContent = "⏳ Đang kiểm tra Token...";
+        outEl.className = "text-[11px] font-semibold text-sky-600";
+        outEl.classList.remove('hidden');
+      }
+      try {
+        const res = await callBotApi("/api/bot/check_token", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ bot_token: tok })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (outEl) {
+          if (data.valid) {
+            outEl.textContent = `✅ Kết nối thành công: @${data.info?.username || 'Bot'} (${data.info?.first_name || ''})`;
+            outEl.className = "text-[11px] font-bold text-emerald-600";
+          } else {
+            outEl.textContent = `❌ Token không hợp lệ: ${data.error || 'Kiểm tra lại Token'}`;
+            outEl.className = "text-[11px] font-bold text-rose-600";
+          }
+          outEl.classList.remove('hidden');
+        }
+      } catch (e) {
+        if (outEl) {
+          outEl.textContent = `❌ Lỗi kiểm tra Token: ${e.message}`;
+          outEl.className = "text-[11px] font-bold text-rose-600";
+          outEl.classList.remove('hidden');
+        }
+      }
+    }
+    window.qsTestTelegramToken = qsTestTelegramToken;
+
+    async function qsStartZaloQr() {
+      try {
+        const res = await callBotApi("/api/zalo/login_qr", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok || !d.success) {
+          alert(`⚠️ Không tạo được mã QR Zalo: ${d.error || 'Lỗi không xác định'}`);
+          return;
+        }
+        qsStopZaloPoll();
+        qsPollZaloStatusOnce();
+        qsZaloPollTimer = setInterval(qsPollZaloStatusOnce, 2000);
+      } catch (e) {
+        alert("Lỗi khởi tạo QR Zalo: " + e.message);
+      }
+    }
+    window.qsStartZaloQr = qsStartZaloQr;
+
+    async function qsReconnectZalo() {
+      try {
+        const res = await callBotApi("/api/zalo/reconnect", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+        const d = await res.json().catch(() => ({}));
+        if (d.success) {
+          qsPollZaloStatusOnce();
+        } else {
+          alert(`ℹ️ ${d.error || 'Chưa có phiên cũ, hãy bấm Quét QR Zalo.'}`);
+        }
+      } catch (e) {
+        alert("Lỗi kết nối lại Zalo: " + e.message);
+      }
+    }
+    window.qsReconnectZalo = qsReconnectZalo;
+
+    async function openQuickSetupWizard(isFirstRun = false) {
+      const modal = document.getElementById('quickSetupWizardModal');
+      if (!modal) return;
+      const notice = document.getElementById('qsFirstRunNotice');
+      if (notice) {
+        notice.textContent = isFirstRun
+          ? 'Máy chủ mới chưa cấu hình — hoàn tất 5 bước bên dưới để sử dụng ngay'
+          : 'Chỉnh nhanh Tên Web Tool, Chế độ Zalo/Telegram và Tùy chọn Bot';
+      }
+      try {
+        const [stRes, cfgRes] = await Promise.all([
+          callBotApi("/api/bot/status"),
+          callBotApi("/api/bot/config")
+        ]);
+        const st = stRes.ok ? await stRes.json().catch(() => ({})) : {};
+        const cfg = cfgRes.ok ? await cfgRes.json().catch(() => ({})) : {};
+
+        const isUnlocked = sessionStorage.getItem('tg_admin_unlocked') === 'true';
+        const needCurPwd = (!st.is_default_password) && (!isUnlocked);
+        document.getElementById('qsCurrentPasswordBox')?.classList.toggle('hidden', !needCurPwd);
+
+        document.getElementById('qsToolName').value = cfg.tool_name || st.tool_name || 'Z8™';
+        const mode = ['zalo', 'telegram', 'both'].includes(cfg.channel_mode || st.channel_mode)
+          ? (cfg.channel_mode || st.channel_mode)
+          : 'both';
+        qsSelectChannelMode(mode);
+
+        document.getElementById('qsBotToken').value = cfg.bot_token || '';
+        document.getElementById('qsOwnerChatId').value = cfg.owner_chat_id || '';
+        document.getElementById('qsTargetRecipient').value = cfg.target_recipient || '';
+        document.getElementById('qsAllowedSenders').value = Array.isArray(cfg.allowed_senders) ? cfg.allowed_senders.join(', ') : (cfg.allowed_senders || '*');
+
+        const rc = cfg.retain_config || {};
+        const rtRadio = document.querySelector(`input[name="qsRetainType"][value="${rc.retain_type === 'percentage' ? 'percentage' : 'money'}"]`);
+        if (rtRadio) rtRadio.checked = true;
+        document.getElementById('qsRetainDe').value = rc.retain_de || 0;
+        document.getElementById('qsRetainLo').value = rc.retain_lo || 0;
+        document.getElementById('qsRetain3c').value = rc.retain_3c || 0;
+        document.getElementById('qsRetainX').value = rc.retain_x || 0;
+
+        if (cfg.mode === 'batch') {
+          document.getElementById('qsModeBatch').checked = true;
+        } else {
+          document.getElementById('qsModeInstant').checked = true;
+        }
+        document.getElementById('qsAutoReply').checked = cfg.auto_reply_client !== false;
+        document.getElementById('qsAutoForward').checked = cfg.auto_forward_excess !== false;
+        document.getElementById('qsCheckAck').checked = cfg.check_recipient_ack !== false;
+        document.getElementById('qsForwardContractor').checked = !!cfg.forward_contractor_to_owner;
+        document.getElementById('qsForwardClient').checked = !!cfg.forward_client_to_owner;
+        document.getElementById('qsAutoSettle1835').checked = cfg.auto_fetch_kqxs_daily !== false;
+        document.getElementById('qsAutoNotifyKqxs').checked = cfg.auto_notify_kqxs_owner !== false;
+        document.getElementById('qsKqxsRecipients').value = Array.isArray(cfg.kqxs_notify_recipients) ? cfg.kqxs_notify_recipients.join(', ') : '';
+        document.getElementById('qsOkDetailClient').checked = !!cfg.ok_detail_client;
+        document.getElementById('qsOkDetailContractor').checked = !!cfg.ok_detail_contractor;
+        document.getElementById('qsCancelDetailClient').checked = !!cfg.cancel_detail_client;
+        document.getElementById('qsCancelDetailContractor').checked = !!cfg.cancel_detail_contractor;
+      } catch (_) {}
+
+      modal.classList.remove('hidden');
+      qsGoToStep(1);
+    }
+    window.openQuickSetupWizard = openQuickSetupWizard;
+
+    function closeQuickSetupWizard() {
+      qsStopZaloPoll();
+      document.getElementById('quickSetupWizardModal')?.classList.add('hidden');
+    }
+    window.closeQuickSetupWizard = closeQuickSetupWizard;
+
+    function dismissQuickSetupWizard() {
+      sessionStorage.setItem('z8_setup_dismissed', '1');
+      closeQuickSetupWizard();
+    }
+    window.dismissQuickSetupWizard = dismissQuickSetupWizard;
+
+    async function submitQuickSetupWizard() {
+      const btn = document.getElementById('qsBtnFinish');
+      const oldHtml = btn ? btn.innerHTML : '';
+      if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Đang lưu...';
+      }
+      const toolName = document.getElementById('qsToolName')?.value?.trim() || 'Z8™';
+      const chMode = document.getElementById('qsChannelModeVal')?.value || 'both';
+      const newPwd = document.getElementById('qsNewPassword')?.value?.trim() || '';
+      const curPwd = document.getElementById('qsCurrentPassword')?.value?.trim() || '';
+      const payload = {
+        tool_name: toolName,
+        current_password: curPwd,
+        new_password: newPwd,
+        channel_mode: chMode,
+        bot_token: document.getElementById('qsBotToken')?.value?.trim() || '',
+        owner_chat_id: document.getElementById('qsOwnerChatId')?.value?.trim() || '',
+        target_recipient: document.getElementById('qsTargetRecipient')?.value?.trim() || '',
+        allowed_senders: (document.getElementById('qsAllowedSenders')?.value || '*').split(/[,;\n]+/).map(s => s.trim()).filter(Boolean),
+        mode: document.getElementById('qsModeBatch')?.checked ? 'batch' : 'instant',
+        retain_config: {
+          retain_type: document.querySelector('input[name="qsRetainType"]:checked')?.value || 'money',
+          retain_de: parseFloat(document.getElementById('qsRetainDe')?.value) || 0,
+          retain_lo: parseFloat(document.getElementById('qsRetainLo')?.value) || 0,
+          retain_3c: parseFloat(document.getElementById('qsRetain3c')?.value) || 0,
+          retain_x: parseFloat(document.getElementById('qsRetainX')?.value) || 0
+        },
+        auto_reply_client: !!document.getElementById('qsAutoReply')?.checked,
+        auto_forward_excess: !!document.getElementById('qsAutoForward')?.checked,
+        check_recipient_ack: !!document.getElementById('qsCheckAck')?.checked,
+        forward_contractor_to_owner: !!document.getElementById('qsForwardContractor')?.checked,
+        forward_client_to_owner: !!document.getElementById('qsForwardClient')?.checked,
+        auto_fetch_kqxs_daily: !!document.getElementById('qsAutoSettle1835')?.checked,
+        auto_notify_kqxs_owner: !!document.getElementById('qsAutoNotifyKqxs')?.checked,
+        kqxs_notify_recipients: (document.getElementById('qsKqxsRecipients')?.value || '').split(/[,;\n]+/).map(s => s.trim()).filter(Boolean),
+        ok_detail_client: !!document.getElementById('qsOkDetailClient')?.checked,
+        ok_detail_contractor: !!document.getElementById('qsOkDetailContractor')?.checked,
+        cancel_detail_client: !!document.getElementById('qsCancelDetailClient')?.checked,
+        cancel_detail_contractor: !!document.getElementById('qsCancelDetailContractor')?.checked,
+        start_bot_now: !!document.getElementById('qsStartBotNow')?.checked,
+        setup_completed: true
+      };
+
+      try {
+        const res = await callBotApi("/api/bot/quick_setup", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.success) {
+          alert(`⚠️ Không lưu được thiết lập nhanh: ${data.error || 'HTTP ' + res.status}`);
+          return;
+        }
+        sessionStorage.setItem('tg_admin_unlocked', 'true');
+        sessionStorage.removeItem('z8_setup_dismissed');
+        if (data.token) localStorage.setItem('tg_bot_admin_token', data.token);
+        if (newPwd) localStorage.setItem('tg_admin_password_cache', newPwd);
+
+        closeQuickSetupWizard();
+        applyToolBranding(toolName, chMode);
+        document.getElementById('tgModalLockScreen')?.classList.add('hidden');
+        document.getElementById('tgModalBodyContainer')?.classList.remove('hidden');
+        document.getElementById('tgHeaderAdminControls')?.classList.remove('hidden');
+        if (typeof showBotManagementPage === 'function') showBotManagementPage();
+        await loadTgBotConfig();
+        await checkTgBotStatus();
+        alert(`✅ Đã hoàn tất thiết lập nhanh "${toolName}"!`);
+      } catch (e) {
+        alert("Lỗi kết nối máy chủ khi lưu thiết lập nhanh: " + e.message);
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.innerHTML = oldHtml;
+        }
+      }
+    }
+    window.submitQuickSetupWizard = submitQuickSetupWizard;
+
+    async function checkFirstTimeSetupOnLoad() {
+      try {
+        const res = await callBotApi("/api/bot/status");
+        if (!res.ok) return;
+        const st = await res.json().catch(() => ({}));
+        applyToolBranding(st.tool_name || 'Z8™', st.channel_mode);
+        if (st.needs_setup === true && !sessionStorage.getItem('z8_setup_dismissed')) {
+          openQuickSetupWizard(true);
+        }
+      } catch (_) {}
+    }
+    window.checkFirstTimeSetupOnLoad = checkFirstTimeSetupOnLoad;
   </script>
 
 </body>
