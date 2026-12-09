@@ -140,6 +140,98 @@ class TestZaloDualChannel(unittest.TestCase):
         finally:
             ts_mod.requests.post = orig_post
 
+    def test_zalo_self_sync_and_media_and_dedup_and_tg_business(self):
+        from unittest.mock import MagicMock
+
+        svc = TelegramBotService.__new__(TelegramBotService)
+        svc.config = {
+            "zalo_enabled": True,
+            "owner_chat_id": "100001",
+            "target_recipient": "777",
+            "authenticated_admins": [],
+        }
+        svc.client_bets = {}
+        svc.known_users = {}
+        svc.chat_conversations = {}
+        svc.save_known_users = MagicMock()
+        svc.save_chat_conversations = MagicMock()
+        svc.log = MagicMock()
+        svc.handle_incoming_message = MagicMock()
+
+        # 1. handle_zalo_incoming with is_self=True records 'out' with zalo_self_sync & peer_name, does NOT invoke handle_incoming_message
+        res_self = svc.handle_zalo_incoming({
+            "is_self": True,
+            "is_media": False,
+            "thread_id": "2083944346266240007",
+            "thread_type": "user",
+            "sender_uid": "846732186359380012",
+            "sender_name": "Đức Dũng",
+            "peer_name": "Tùng Chạy",
+            "text": "de 88x10",  # even if it looks like a bet, self-sync must NOT parse!
+        })
+        self.assertTrue(res_self.get("synced_self"))
+        svc.handle_incoming_message.assert_not_called()
+        conv = svc.chat_conversations.get("zalo:2083944346266240007")
+        self.assertIsNotNone(conv)
+        self.assertEqual(conv["name"], "[Zalo] Tùng Chạy")
+        self.assertEqual(conv["username"], "")
+        self.assertEqual(len(conv["messages"]), 1)
+        self.assertEqual(conv["messages"][0]["direction"], "out")
+        self.assertEqual(conv["messages"][0]["tag"], "zalo_self_sync")
+        self.assertIn("Đức Dũng", conv["messages"][0]["sender_name"])
+
+        # 2. Outgoing dedup skips identical 'out' text within 12s
+        svc.record_chat_message("zalo:2083944346266240007", "out", "de 88x10", sender_name="🤖 Bot", tag="outgoing")
+        self.assertEqual(len(conv["messages"]), 1)
+
+        # 3. handle_zalo_incoming with is_media=True records placeholder without handle_incoming_message
+        res_media = svc.handle_zalo_incoming({
+            "is_self": False,
+            "is_media": True,
+            "thread_id": "2083944346266240007",
+            "thread_type": "user",
+            "sender_uid": "2083944346266240007",
+            "sender_name": "Tùng Chạy",
+            "peer_name": "Tùng Chạy",
+            "text": "[Ảnh Zalo]",
+        })
+        self.assertTrue(res_media.get("media_only"))
+        svc.handle_incoming_message.assert_not_called()
+        self.assertEqual(len(conv["messages"]), 2)
+        self.assertEqual(conv["messages"][1]["direction"], "in")
+        self.assertEqual(conv["messages"][1]["text"], "[Ảnh Zalo]")
+
+        # 4. Normal incoming Zalo text does NOT set username to zalo:...
+        svc.handle_zalo_incoming({
+            "is_self": False,
+            "is_media": False,
+            "thread_id": "2083944346266240007",
+            "thread_type": "user",
+            "sender_uid": "2083944346266240007",
+            "sender_name": "Tùng Chạy",
+            "peer_name": "Tùng Chạy",
+            "text": "Ok anh",
+        })
+        svc.handle_incoming_message.assert_called_once()
+        norm = svc.handle_incoming_message.call_args.args[0]
+        self.assertEqual(norm["chat"]["username"], "")
+        self.assertEqual(norm["from"]["username"], "")
+
+        # 5. Telegram Business owner reply (from.id != chat.id) records out with tg_self_sync without handle_incoming_message
+        svc.handle_incoming_message.reset_mock()
+        svc.handle_telegram_business_message({
+            "chat": {"id": 555123, "first_name": "Khách", "last_name": "VIP", "username": "khachvip"},
+            "from": {"id": 100001, "first_name": "Chủ Bảng"},
+            "text": "Chốt nhé em",
+        })
+        svc.handle_incoming_message.assert_not_called()
+        tg_conv = svc.chat_conversations.get("555123")
+        self.assertIsNotNone(tg_conv)
+        self.assertEqual(tg_conv["name"], "Khách VIP")
+        self.assertEqual(tg_conv["messages"][0]["direction"], "out")
+        self.assertEqual(tg_conv["messages"][0]["tag"], "tg_self_sync")
+        self.assertIn("Chủ Bảng", tg_conv["messages"][0]["sender_name"])
+
 
 if __name__ == "__main__":
     unittest.main()
