@@ -10349,8 +10349,24 @@ function resetTable() {
 
     function getCleanTgChatAccName(c) {
       if (!c) return "";
-      const uname = String(c.username || "").replace(/^@/, "").trim();
+      const rawCid = String(c.chat_id || "").trim();
+      const rawUname = String(c.username || "").replace(/^@/, "").trim();
+      const uname = /^zalog?:/i.test(rawUname) ? "" : rawUname;
       let name = String(c.name || "").trim();
+
+      const isZaloGroup = /^zalog:/i.test(rawCid);
+      const isZalo = isZaloGroup || /^zalo:/i.test(rawCid) || /^\[Zalo\]/i.test(name);
+      if (isZalo) {
+        let zName = name.replace(/^\[Zalo\]\s*/i, "").trim();
+        if ((!zName || /^zalog?:/i.test(zName) || zName === rawCid) && window.tgKnownUsersMap && window.tgKnownUsersMap[rawCid]?.first_name) {
+          zName = String(window.tgKnownUsersMap[rawCid].first_name).replace(/^\[Zalo\]\s*/i, "").trim();
+        }
+        zName = zName.replace(/^(?:Chủ\s*thầu|Thầu|Chủ\s*Bot|Khách)\s*[:\-•]?\s*/i, "").trim();
+        if (!zName || /^zalog?:/i.test(zName) || zName === rawCid) {
+          return rawCid;
+        }
+        return `${isZaloGroup ? "👥" : "💬"} ${zName}`;
+      }
 
       // 1. Ưu tiên hàng đầu định dạng @username để dễ nhận diện và tránh bị bấm nhầm nút tắt
       if (uname) {
@@ -10724,10 +10740,13 @@ function resetTable() {
 
       msgListEl.innerHTML = msgs.map((m, idx) => {
         const isOut = (m.direction === "out");
+        const isSelfSync = (m.tag === 'zalo_self_sync' || m.tag === 'tg_self_sync');
         const timeStr = escapeHtmlChat(m.time || m.timestamp || "");
         const textHtml = escapeHtmlChat(m.text || "").replace(/\n/g, "<br>");
         const senderTitle = isOut
-          ? `🤖 Bot gửi (${m.tag === 'manual_chat' ? 'Nhắn trực tiếp' : 'Tự động'})`
+          ? (isSelfSync
+              ? `👤 ${escapeHtmlChat(m.sender_name || (m.tag === 'zalo_self_sync' ? 'Bạn nhắn trên Zalo' : 'Bạn nhắn trên Telegram'))}`
+              : `🤖 Bot gửi (${m.tag === 'manual_chat' ? 'Nhắn trực tiếp' : 'Tự động'})`)
           : `${conv.role === 'contractor' ? '🛸' : (conv.role === 'owner' ? '👑' : '👤')} ${escapeHtmlChat(m.sender_name || conv.name || cid)}`;
 
         // Trích xuất ngày YYYY-MM-DD chính xác để phục vụ tìm kiếm theo ngày
@@ -10760,10 +10779,16 @@ function resetTable() {
         }
 
         if (isOut) {
+          const outBubbleCls = isSelfSync
+            ? "bg-emerald-700/90 border border-emerald-500/80"
+            : "bg-sky-700/90 border border-sky-500/80";
+          const outHeaderCls = isSelfSync
+            ? "text-emerald-200 border-emerald-600/60"
+            : "text-sky-200 border-sky-600/60";
           return `
             <div id="tgChatBubble_${idx}" data-msg-date="${msgYmd}" class="flex flex-col items-end transition-all">
-              <div class="max-w-[85%] sm:max-w-[75%] rounded-xs px-3 py-2 bg-sky-700/90 border border-sky-500/80 text-white shadow-xs">
-                <div class="flex items-center justify-between gap-3 text-[10px] text-sky-200 pb-1 mb-1 border-b border-sky-600/60">
+              <div class="max-w-[85%] sm:max-w-[75%] rounded-xs px-3 py-2 ${outBubbleCls} text-white shadow-xs">
+                <div class="flex items-center justify-between gap-3 text-[10px] ${outHeaderCls} pb-1 mb-1 border-b">
                   <span class="font-bold">${senderTitle}</span>
                   <span class="font-mono">${timeStr}</span>
                 </div>
