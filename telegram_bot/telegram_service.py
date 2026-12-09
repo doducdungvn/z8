@@ -54,6 +54,7 @@ from zalo_connector import (
 CONFIG_PATH = os.path.join(os.path.dirname(__file__), "config.json")
 LOG_PATH = os.path.join(os.path.dirname(__file__), "bot_activity.log")
 KNOWN_USERS_PATH = os.path.join(os.path.dirname(__file__), "known_users.json")
+ZALO_CONTACTS_CACHE_PATH = os.path.join(os.path.dirname(__file__), "zalo_contacts_cache.json")
 TRACKED_MESSAGES_PATH = os.path.join(os.path.dirname(__file__), "tracked_messages.json")
 CLIENT_BETS_PATH = os.path.join(os.path.dirname(__file__), "client_bets.json")
 PENDING_BETS_PATH = os.path.join(os.path.dirname(__file__), "pending_bets.json")
@@ -64,6 +65,7 @@ class TelegramBotService:
     def __init__(self):
         self.config = self.load_config()
         self.known_users = self.load_known_users()
+        self.zalo_contacts_cache = self.load_zalo_contacts_cache()
         self.tracked_messages = self.load_tracked_messages()
         self.client_bets = self.load_client_bets()
         self.pending_bets = self.load_pending_bets()
@@ -427,6 +429,296 @@ class TelegramBotService:
             atomic_write_json(KNOWN_USERS_PATH, self.known_users, make_backup=False)
         except Exception:
             pass
+
+    def load_zalo_contacts_cache(self) -> dict:
+        data = load_json_safe(
+            ZALO_CONTACTS_CACHE_PATH,
+            default={"self": None, "friends": [], "groups": [], "updated_at": ""},
+        )
+        if not isinstance(data, dict):
+            data = {}
+        return {
+            "self": data.get("self") if isinstance(data.get("self"), dict) else None,
+            "friends": data.get("friends") if isinstance(data.get("friends"), list) else [],
+            "groups": data.get("groups") if isinstance(data.get("groups"), list) else [],
+            "updated_at": str(data.get("updated_at") or ""),
+        }
+
+    def save_zalo_contacts_cache(self):
+        try:
+            atomic_write_json(ZALO_CONTACTS_CACHE_PATH, self.zalo_contacts_cache, make_backup=False)
+        except Exception:
+            pass
+
+    @staticmethod
+    def _normalize_zalo_contact_entry(item: dict, default_type: str = "user") -> dict:
+        if not isinstance(item, dict):
+            return {}
+        raw_id = str(item.get("id") or "").strip()
+        uid = str(item.get("uid") or "").strip()
+        ctype = str(item.get("type") or default_type).strip().lower()
+        if not raw_id and uid:
+            prefix = "zalog:" if ctype == "group" else "zalo:"
+            raw_id = f"{prefix}{uid}"
+        if not raw_id:
+            return {}
+        if not is_zalo_target(raw_id):
+            prefix = "zalog:" if ctype == "group" else "zalo:"
+            raw_id = f"{prefix}{raw_id}"
+        if not uid:
+            uid = raw_id.split(":", 1)[1] if ":" in raw_id else raw_id
+        name = str(item.get("name") or "").strip() or raw_id
+        return {
+            "id": raw_id,
+            "uid": uid,
+            "name": name,
+            "type": "group" if (ctype == "group" or raw_id.lower().startswith("zalog:")) else "user",
+        }
+
+    def merge_zalo_contacts_cache(self, data: dict) -> dict:
+        """Gộp danh bạ Zalo (live hoặc từ file backup) vào zalo_contacts_cache.json."""
+        cache = self.load_zalo_contacts_cache()
+        if not isinstance(data, dict):
+            return cache
+
+        for bucket, default_type in (("friends", "user"), ("groups", "group")):
+            by_id = {}
+            for existing in cache.get(bucket, []):
+                norm = self._normalize_zalo_contact_entry(existing, default_type)
+                if norm:
+                    by_id[norm["id"].lower()] = norm
+            for incoming in (data.get(bucket) or []):
+                norm = self._normalize_zalo_contact_entry(incoming, default_type)
+                if not norm:
+                    continue
+                key = norm["id"].lower()
+                old = by_id.get(key)
+                if not old:
+                    by_id[key] = norm
+                else:
+                    old_name = str(old.get("name") or "").strip()
+                    new_name = str(norm.get("name") or "").strip()
+                    new_is_real = bool(new_name and new_name != norm["id"] and not new_name.startswith("Nhóm Zalo "))
+                    old_is_real = bool(old_name and old_name != old["id"] and not old_name.startswith("Nhóm Zalo "))
+                    if new_is_real or not old_is_real:
+                        old["name"] = new_name or old_name
+            cache[bucket] = list(by_id.values())
+
+        if isinstance(data.get("self"), dict) and (data["self"].get("id") or data["self"].get("uid")):
+            s_entry = self._normalize_zalo_contact_entry(data["self"], "user")
+            if s_entry:
+                s_entry["type"] = "self"
+                cache["self"] = s_entry
+
+        cache["updated_at"] = now_vn().strftime("%H:%M:%S %d/%m/%Y")
+        self.zalo_contacts_cache = cache
+        self.save_zalo_contacts_cache()
+
+        # Cập nhật lại tên hiển thị cho các cuộc hội thoại cũ nếu đang chỉ hiện ID thô
+        if hasattr(self, "chat_conversations") and isinstance(self.chat_conversations, dict):
+            name_map = {}
+            for c in cache.get("friends", []) + cache.get("groups", []):
+                if c.get("id") and c.get("name") and c["name"] != c["id"]:
+                    name_map[c["id"].lower()] = f"[Zalo] {c['name']}" if not str(c["name"]).startswith("[Zalo]") else c["name"]
+            conv_changed = False
+            for cid_k, conv in self.chat_conversations.items():
+                mapped_name = name_map.get(str(cid_k).lower())
+                if mapped_name:
+                    cur_nm = str(conv.get("name") or "").strip()
+                    if not cur_nm or cur_nm == cid_k or is_zalo_target(cur_nm):
+                        conv["name"] = mapped_name
+                        conv_changed = True
+            if conv_changed:
+                self.save_chat_conversations()
+
+        return cache
+
+    def get_merged_zalo_contacts(self, prefer_live: bool = True) -> dict:
+        """Lấy danh bạ Zalo live (nếu đang kết nối) và tự động lưu cache; fallback về cache nếu chưa quét QR."""
+        cache = self.load_zalo_contacts_cache()
+        self.zalo_contacts_cache = cache
+        live = None
+        if prefer_live and getattr(self, "zalo", None) is not None:
+            try:
+                live = self.zalo.get_contacts()
+            except Exception as e:
+                live = {"success": False, "error": str(e), "friends": [], "groups": []}
+
+        if isinstance(live, dict) and live.get("success"):
+            merged = self.merge_zalo_contacts_cache(live)
+            return {
+                "success": True,
+                "from_cache": False,
+                "self": merged.get("self"),
+                "friends": merged.get("friends", []),
+                "groups": merged.get("groups", []),
+                "updated_at": merged.get("updated_at", ""),
+            }
+
+        if cache.get("friends") or cache.get("groups") or cache.get("self"):
+            return {
+                "success": True,
+                "from_cache": True,
+                "self": cache.get("self"),
+                "friends": cache.get("friends", []),
+                "groups": cache.get("groups", []),
+                "updated_at": cache.get("updated_at", ""),
+                "message": "Đang dùng danh bạ Zalo đã nạp từ file backup.",
+            }
+
+        if isinstance(live, dict):
+            return live
+        return {"success": False, "error": "Zalo Web chưa kết nối và chưa có danh bạ dự phòng.", "friends": [], "groups": []}
+
+    @staticmethod
+    def _normalize_recipients_input(raw) -> list[str]:
+        if isinstance(raw, str):
+            items = [x.strip() for x in re.split(r"[,;\n]+", raw) if x.strip()]
+        elif isinstance(raw, list):
+            items = [str(x).strip() for x in raw if str(x or "").strip()]
+        else:
+            items = []
+        seen = set()
+        out = []
+        for s in items:
+            k = s.lower()
+            if k not in seen:
+                seen.add(k)
+                out.append(s)
+        return out
+
+    def export_contacts_backup(self, extra_kqxs_recipients: list = None) -> dict:
+        """Xuất bản sao lưu danh bạ Telegram + Zalo + Danh sách người nhận KQXS tự động."""
+        self.known_users = self.load_known_users()
+        try:
+            zalo_data = self.get_merged_zalo_contacts(prefer_live=True)
+        except Exception:
+            zalo_data = self.load_zalo_contacts_cache()
+
+        z_friends = zalo_data.get("friends") if isinstance(zalo_data, dict) else []
+        z_groups = zalo_data.get("groups") if isinstance(zalo_data, dict) else []
+        z_self = zalo_data.get("self") if isinstance(zalo_data, dict) else None
+
+        if extra_kqxs_recipients is not None:
+            kqxs_list = self._normalize_recipients_input(extra_kqxs_recipients)
+        else:
+            kqxs_list = self._normalize_recipients_input(self.config.get("kqxs_notify_recipients") or [])
+
+        label_map = {}
+        for uid, u in (self.known_users or {}).items():
+            if not isinstance(u, dict):
+                continue
+            cid = str(u.get("chat_id") or uid or "").strip()
+            un = str(u.get("username") or "").strip().lstrip("@")
+            fn = str(u.get("first_name") or "").strip()
+            lbl = fn or (f"@{un}" if un else cid)
+            if cid:
+                label_map[cid.lower()] = lbl
+            if un:
+                label_map[un.lower()] = lbl
+                label_map[f"@{un.lower()}"] = lbl
+        for zitem in list(z_friends or []) + list(z_groups or []) + ([z_self] if isinstance(z_self, dict) else []):
+            zid = str(zitem.get("id") or "").strip()
+            znm = str(zitem.get("name") or "").strip()
+            if zid and znm:
+                label_map[zid.lower()] = znm
+
+        kqxs_detail = [{"id": r, "name": label_map.get(r.lower(), "")} for r in kqxs_list]
+
+        return {
+            "success": True,
+            "format": "z8_contacts_backup",
+            "version": 1,
+            "exported_at": now_vn().strftime("%Y-%m-%d %H:%M:%S"),
+            "telegram_contacts": self.known_users or {},
+            "zalo_contacts": {
+                "self": z_self,
+                "friends": z_friends or [],
+                "groups": z_groups or [],
+            },
+            "kqxs_notify_recipients": kqxs_list,
+            "kqxs_recipients_detail": kqxs_detail,
+        }
+
+    def import_contacts_backup(self, payload: dict, restore_kqxs_recipients: bool = True, replace_kqxs_recipients: bool = True) -> dict:
+        """Nạp lại danh bạ Telegram + Zalo + Danh sách người nhận KQXS từ file JSON backup."""
+        if not isinstance(payload, dict):
+            return {"success": False, "error": "Dữ liệu backup không hợp lệ (phải là JSON object)."}
+
+        if not hasattr(self, "known_users") or not isinstance(self.known_users, dict):
+            self.known_users = self.load_known_users()
+
+        # Hỗ trợ cả định dạng chuẩn z8_contacts_backup lẫn file known_users.json thô
+        tg_raw = payload.get("telegram_contacts")
+        if tg_raw is None and "zalo_contacts" not in payload and "kqxs_notify_recipients" not in payload:
+            # Kiểm tra xem payload có phải dict known_users.json trực tiếp không
+            looks_like_known_users = any(
+                isinstance(v, dict) and ("chat_id" in v or "user_id" in v)
+                for v in payload.values()
+            )
+            if looks_like_known_users:
+                tg_raw = payload
+
+        tg_added = 0
+        if isinstance(tg_raw, dict):
+            for k, u in tg_raw.items():
+                if not isinstance(u, dict):
+                    continue
+                uid = str(u.get("user_id") or u.get("chat_id") or k or "").strip()
+                if not uid:
+                    continue
+                self.known_users[uid] = {
+                    "user_id": uid,
+                    "chat_id": u.get("chat_id") if u.get("chat_id") is not None else uid,
+                    "username": str(u.get("username") or "").strip(),
+                    "first_name": str(u.get("first_name") or "").strip(),
+                    "updated_at": str(u.get("updated_at") or now_vn().strftime("%H:%M:%S %d/%m")),
+                }
+                tg_added += 1
+        elif isinstance(tg_raw, list):
+            for u in tg_raw:
+                if not isinstance(u, dict):
+                    continue
+                uid = str(u.get("user_id") or u.get("chat_id") or "").strip()
+                if not uid:
+                    continue
+                self.known_users[uid] = {
+                    "user_id": uid,
+                    "chat_id": u.get("chat_id") if u.get("chat_id") is not None else uid,
+                    "username": str(u.get("username") or "").strip(),
+                    "first_name": str(u.get("first_name") or "").strip(),
+                    "updated_at": str(u.get("updated_at") or now_vn().strftime("%H:%M:%S %d/%m")),
+                }
+                tg_added += 1
+
+        if tg_added > 0:
+            self.save_known_users()
+
+        zalo_raw = payload.get("zalo_contacts")
+        cache = self.load_zalo_contacts_cache()
+        if isinstance(zalo_raw, dict):
+            cache = self.merge_zalo_contacts_cache(zalo_raw)
+
+        kqxs_restored = False
+        if restore_kqxs_recipients and "kqxs_notify_recipients" in payload:
+            norm_list = self._normalize_recipients_input(payload.get("kqxs_notify_recipients"))
+            if replace_kqxs_recipients:
+                self.config["kqxs_notify_recipients"] = norm_list
+            else:
+                existing = self._normalize_recipients_input(self.config.get("kqxs_notify_recipients") or [])
+                self.config["kqxs_notify_recipients"] = self._normalize_recipients_input(existing + norm_list)
+            self.save_config(self.config)
+            kqxs_restored = True
+
+        return {
+            "success": True,
+            "telegram_imported": tg_added,
+            "telegram_total": len(self.known_users),
+            "zalo_friends_total": len(cache.get("friends", [])),
+            "zalo_groups_total": len(cache.get("groups", [])),
+            "kqxs_notify_recipients": self.config.get("kqxs_notify_recipients", []),
+            "kqxs_restored": kqxs_restored,
+        }
 
     def record_user(self, from_user: dict, chat_id: int):
         if not from_user:
