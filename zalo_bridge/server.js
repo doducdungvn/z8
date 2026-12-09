@@ -19,6 +19,128 @@ let currentApi = null;
 let listenerStarted = false;
 let loginInProgress = false;
 
+const peerNameCache = new Map();
+const recentBotMsgIds = new Map();
+const recentBotPending = [];
+
+function pruneBotEchoCaches() {
+  const now = Date.now();
+  for (const [mid, ts] of recentBotMsgIds.entries()) {
+    if (now - ts > 60_000) recentBotMsgIds.delete(mid);
+  }
+  while (recentBotPending.length > 0 && now - recentBotPending[0].ts > 15_000) {
+    recentBotPending.shift();
+  }
+}
+
+function markBotSending(threadId, text, isMedia = false) {
+  pruneBotEchoCaches();
+  recentBotPending.push({
+    threadId: String(threadId || ""),
+    text: String(text || "").trim(),
+    isMedia: Boolean(isMedia),
+    ts: Date.now()
+  });
+}
+
+function markBotSentResult(result) {
+  pruneBotEchoCaches();
+  const now = Date.now();
+  if (result?.message?.msgId != null) {
+    recentBotMsgIds.set(String(result.message.msgId), now);
+  }
+  if (Array.isArray(result?.attachment)) {
+    for (const att of result.attachment) {
+      if (att?.msgId != null) {
+        recentBotMsgIds.set(String(att.msgId), now);
+      }
+    }
+  }
+}
+
+function isBotEcho(threadId, msgId, text, isMedia) {
+  pruneBotEchoCaches();
+  const sid = String(msgId || "");
+  if (sid && recentBotMsgIds.has(sid)) {
+    return true;
+  }
+  const tid = String(threadId || "");
+  const cleanTxt = String(text || "").trim();
+  for (let i = 0; i < recentBotPending.length; i++) {
+    const entry = recentBotPending[i];
+    if (entry.threadId !== tid) continue;
+    if ((isMedia && entry.isMedia) || (entry.text && cleanTxt && entry.text === cleanTxt)) {
+      recentBotPending.splice(i, 1);
+      return true;
+    }
+  }
+  return false;
+}
+
+function extractZaloMessageText(data) {
+  if (!data) return { text: "", isMedia: false };
+  const content = data.content;
+  if (typeof content === "string") {
+    return { text: content.trim(), isMedia: false };
+  }
+  if (content && typeof content === "object") {
+    let text = String(content.title || content.description || "").trim();
+    if (!text) {
+      const mt = String(data.msgType || "").toLowerCase();
+      if (mt.includes("photo") || mt.includes("image")) text = "[Ảnh Zalo]";
+      else if (mt.includes("sticker")) text = "[Sticker Zalo]";
+      else if (mt.includes("voice")) text = "[Tin nhắn thoại Zalo]";
+      else if (mt.includes("video")) text = "[Video Zalo]";
+      else text = "[Tệp/Ảnh Zalo]";
+    }
+    return { text, isMedia: true };
+  }
+  return { text: "", isMedia: false };
+}
+
+async function fetchBatchedGroupInfo(api, groupIds, maxGroups = 250, batchSize = 50) {
+  const infoMap = {};
+  const targetIds = groupIds.slice(0, maxGroups);
+  if (typeof api.getGroupInfo !== "function") return infoMap;
+  for (let i = 0; i < targetIds.length; i += batchSize) {
+    const batch = targetIds.slice(i, i + batchSize);
+    try {
+      const infoRes = await api.getGroupInfo(batch);
+      Object.assign(infoMap, infoRes?.gridInfoMap || {});
+    } catch (_) {}
+  }
+  return infoMap;
+}
+
+async function refreshPeerNameCache(api) {
+  try {
+    if (typeof api.getAllFriends === "function") {
+      const fList = await api.getAllFriends();
+      if (Array.isArray(fList)) {
+        for (const f of fList) {
+          const uid = String(f.userId || f.uid || f.id || "");
+          const nm = f.displayName || f.zaloName || f.username || "";
+          if (uid && nm) peerNameCache.set("u:" + uid, nm);
+        }
+      }
+    }
+  } catch (_) {}
+  try {
+    if (typeof api.getAllGroups === "function") {
+      const gRes = await api.getAllGroups();
+      const gridMap = gRes?.gridVerMap || gRes || {};
+      const groupIds = Object.keys(gridMap).filter((k) => /^\d+$/.test(k));
+      if (groupIds.length > 0) {
+        const infoMap = await fetchBatchedGroupInfo(api, groupIds, 250, 50);
+        for (const gid of groupIds.slice(0, 250)) {
+          const nm = infoMap[gid]?.name || "";
+          if (nm) peerNameCache.set("g:" + gid, nm);
+        }
+      }
+    }
+  } catch (_) {}
+}
+
 const state = {
   connected: false,
   status: "disconnected", // disconnected | waiting_scan | scanned | connected | expired | declined | error
@@ -126,31 +248,56 @@ async function attachApiAndStartListener(api) {
     error: ""
   });
 
+  refreshPeerNameCache(api).catch(() => {});
+
   if (api.listener && !listenerStarted) {
     listenerStarted = true;
     api.listener.on("message", async (msg) => {
       try {
         if (!msg || !msg.data) return;
-        // Bỏ qua tin do chính tài khoản Zalo này gửi ra (tránh vòng lặp echo)
-        if (msg.isSelf) return;
 
-        const content = msg.data.content;
-        const text = typeof content === "string" ? content.trim() : "";
+        const { text, isMedia } = extractZaloMessageText(msg.data);
         if (!text) return;
 
         const isGroup = msg.type === ThreadType.Group || msg.type === 1;
-        const threadId = String(msg.threadId || msg.data.uidFrom || "");
-        const senderUid = String(msg.data.uidFrom || threadId);
-        const senderName = String(msg.data.dName || senderUid);
+        const threadId = String(msg.threadId || (msg.isSelf ? msg.data.idTo : msg.data.uidFrom) || "");
+        if (!threadId) return;
+
         const msgId = String(msg.data.msgId || Date.now());
         const replyText = msg.data.quote?.msg ? String(msg.data.quote.msg) : "";
+        const peerName = peerNameCache.get((isGroup ? "g:" : "u:") + threadId) || "";
+
+        if (msg.isSelf) {
+          if (isBotEcho(threadId, msgId, text, isMedia)) return;
+          await postJsonToBackend("/api/zalo/incoming", {
+            channel: "zalo",
+            is_self: true,
+            is_media: isMedia,
+            thread_id: threadId,
+            thread_type: isGroup ? "group" : "user",
+            sender_uid: state.self_uid || String(msg.data.uidFrom || ""),
+            sender_name: state.self_name || "Bạn",
+            peer_name: peerName,
+            message_id: msgId,
+            text,
+            reply_text: replyText,
+            timestamp: Date.now()
+          });
+          return;
+        }
+
+        const senderUid = String(msg.data.uidFrom || threadId);
+        const senderName = String(msg.data.dName || senderUid);
 
         await postJsonToBackend("/api/zalo/incoming", {
           channel: "zalo",
+          is_self: false,
+          is_media: isMedia,
           thread_id: threadId,
           thread_type: isGroup ? "group" : "user",
           sender_uid: senderUid,
           sender_name: senderName,
+          peer_name: peerName,
           message_id: msgId,
           text,
           reply_text: replyText,
@@ -210,7 +357,7 @@ async function startQrLogin() {
     error: ""
   });
 
-  const zalo = new Zalo({ selfListen: false, checkUpdate: false, logging: false, imageMetadataGetter });
+  const zalo = new Zalo({ selfListen: true, checkUpdate: false, logging: false, imageMetadataGetter });
 
   zalo
     .loginQR({}, (event) => {
@@ -267,7 +414,7 @@ async function reconnectFromSavedSession() {
   }
   stopCurrentApi();
   try {
-    const zalo = new Zalo({ selfListen: false, checkUpdate: false, logging: false, imageMetadataGetter });
+    const zalo = new Zalo({ selfListen: true, checkUpdate: false, logging: false, imageMetadataGetter });
     const api = await zalo.login(creds);
     await attachApiAndStartListener(api);
     return { success: true, message: "Đã tự động kết nối lại Zalo Web thành công!", state };
@@ -370,7 +517,9 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 400, { success: false, error: "Thiếu thread_id hoặc nội dung tin nhắn." });
     }
     try {
+      markBotSending(threadId, text, false);
       const result = await currentApi.sendMessage({ msg: text }, threadId, tType);
+      markBotSentResult(result);
       return sendJson(res, 200, { success: true, result });
     } catch (err) {
       return sendJson(res, 500, { success: false, error: err?.message || String(err) });
@@ -403,7 +552,9 @@ const server = http.createServer(async (req, res) => {
           height,
         },
       };
+      markBotSending(threadId, caption, true);
       const result = await currentApi.sendMessage({ msg: caption, attachments: [attachment] }, threadId, tType);
+      markBotSentResult(result);
       return sendJson(res, 200, { success: true, result });
     } catch (err) {
       console.error("[ZaloBridge] send_image error:", err?.message || err);
@@ -424,10 +575,12 @@ const server = http.createServer(async (req, res) => {
           for (const f of fList) {
             const uid = String(f.userId || f.uid || f.id || "");
             if (!uid) continue;
+            const fname = f.displayName || f.zaloName || f.username || uid;
+            if (fname && fname !== uid) peerNameCache.set("u:" + uid, fname);
             friends.push({
               id: `zalo:${uid}`,
               uid,
-              name: f.displayName || f.zaloName || f.username || uid,
+              name: fname,
               type: "user"
             });
           }
@@ -442,23 +595,18 @@ const server = http.createServer(async (req, res) => {
         const gRes = await currentApi.getAllGroups();
         const gridMap = gRes?.gridVerMap || gRes || {};
         const groupIds = Object.keys(gridMap).filter((k) => /^\d+$/.test(k));
-        if (groupIds.length > 0 && typeof currentApi.getGroupInfo === "function") {
-          try {
-            const infoRes = await currentApi.getGroupInfo(groupIds.slice(0, 50));
-            const infoMap = infoRes?.gridInfoMap || {};
-            for (const gid of groupIds.slice(0, 50)) {
-              const gInfo = infoMap[gid] || {};
-              groups.push({
-                id: `zalog:${gid}`,
-                uid: gid,
-                name: gInfo.name || `Nhóm Zalo ${gid}`,
-                type: "group"
-              });
-            }
-          } catch (_) {
-            for (const gid of groupIds.slice(0, 50)) {
-              groups.push({ id: `zalog:${gid}`, uid: gid, name: `Nhóm Zalo ${gid}`, type: "group" });
-            }
+        if (groupIds.length > 0) {
+          const infoMap = await fetchBatchedGroupInfo(currentApi, groupIds, 250, 50);
+          for (const gid of groupIds.slice(0, 250)) {
+            const gInfo = infoMap[gid] || {};
+            const gname = gInfo.name || `Nhóm Zalo ${gid}`;
+            if (gInfo.name) peerNameCache.set("g:" + gid, gInfo.name);
+            groups.push({
+              id: `zalog:${gid}`,
+              uid: gid,
+              name: gname,
+              type: "group"
+            });
           }
         }
       }
