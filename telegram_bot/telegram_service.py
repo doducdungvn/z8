@@ -504,7 +504,7 @@ class TelegramBotService:
 
         return "client", "👤 Khách Cược"
 
-    def record_chat_message(self, chat_id_str: str, direction: str, text: str, sender_name: str = "", username: str = "", tag: str = "message"):
+    def record_chat_message(self, chat_id_str: str, direction: str, text: str, sender_name: str = "", username: str = "", tag: str = "message", peer_name: str = ""):
         """Ghi nhận 1 tin nhắn trao đổi 2 chiều giữa Bot và đối tượng (Chủ / Thầu / Khách)"""
         cid = str(chat_id_str or "").strip()
         if not cid or cid in ["11223344", "99999", "111", "web_sync"]:
@@ -513,10 +513,17 @@ class TelegramBotService:
             self.chat_conversations = self.load_chat_conversations()
 
         # Tra cứu thông tin tên & username từ known_users / client_bets nếu chưa có
-        u_info = self.known_users.get(cid) or {}
-        c_info = self.client_bets.get(cid) or {}
+        u_info = (getattr(self, "known_users", {}) or {}).get(cid) or {}
+        c_info = (getattr(self, "client_bets", {}) or {}).get(cid) or {}
         resolved_un = username or u_info.get("username") or c_info.get("username") or ""
+        if is_zalo_target(resolved_un):
+            resolved_un = ""
+        clean_peer_name = str(peer_name or "").strip()
+        if clean_peer_name == cid or is_zalo_target(clean_peer_name):
+            clean_peer_name = ""
+
         resolved_name = (
+            clean_peer_name or
             (sender_name if direction == "in" and sender_name and sender_name != "Bot" else "") or
             u_info.get("first_name") or
             c_info.get("name") or
@@ -538,10 +545,14 @@ class TelegramBotService:
             }
             self.chat_conversations[cid] = conv
         else:
-            if resolved_name and (not conv.get("name") or conv.get("name") == cid):
-                conv["name"] = resolved_name
+            existing_name = str(conv.get("name") or "").strip()
+            if resolved_name and resolved_name != cid and not is_zalo_target(resolved_name):
+                if not existing_name or existing_name == cid or is_zalo_target(existing_name):
+                    conv["name"] = resolved_name
             if resolved_un:
                 conv["username"] = resolved_un
+            elif is_zalo_target(conv.get("username")):
+                conv["username"] = ""
             conv["role"] = role
             conv["role_label"] = role_label
             conv["last_updated"] = now_vn().strftime("%H:%M:%S %d/%m")
@@ -551,17 +562,29 @@ class TelegramBotService:
         clean_display = re.sub(r"<br\s*/?>", "\n", str(text or ""), flags=re.IGNORECASE)
         clean_display = re.sub(r"</?b>|</?i>|</?u>|</?code>|</?pre>", "", clean_display, flags=re.IGNORECASE)
         clean_display = html_lib_unescape(clean_display) if "html_lib_unescape" in globals() else clean_display.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+        final_text = clean_display.strip()
+
+        msgs = conv.setdefault("messages", [])
+        now_ts = time.time()
+        # Chống ghi trùng tin nhắn đi ("out") giống hệt nhau trong vòng 12 giây
+        if direction == "out":
+            for prev in msgs[-3:]:
+                if (
+                    prev.get("direction") == "out"
+                    and prev.get("text") == final_text
+                    and abs(now_ts - float(prev.get("ts") or 0)) < 12.0
+                ):
+                    return
 
         msg_entry = {
-            "id": f"{int(time.time() * 1000)}_{len(conv.get('messages', [])) + 1}",
+            "id": f"{int(now_ts * 1000)}_{len(msgs) + 1}",
             "direction": direction,  # "in" (Đối tượng -> Bot) | "out" (Bot -> Đối tượng)
-            "sender_name": "🤖 Bot" if direction == "out" else (sender_name or conv.get("name") or cid),
-            "text": clean_display.strip(),
+            "sender_name": (sender_name or "🤖 Bot") if direction == "out" else (sender_name or conv.get("name") or cid),
+            "text": final_text,
             "timestamp": now_vn().strftime("%H:%M:%S %d/%m"),
-            "ts": time.time(),
+            "ts": now_ts,
             "tag": tag
         }
-        msgs = conv.setdefault("messages", [])
         msgs.append(msg_entry)
         # Giữ tối đa 150 tin nhắn gần nhất mỗi đối tượng
         if len(msgs) > 150:
@@ -2841,6 +2864,54 @@ class TelegramBotService:
                     self.answer_callback_query(cb_id, f"❌ {err}")
 
 
+    @staticmethod
+    def _extract_telegram_media_label(message: dict) -> str:
+        """Trả về nhãn hiển thị khi tin nhắn Telegram chỉ có ảnh/file/sticker/voice mà không có text."""
+        if not isinstance(message, dict):
+            return ""
+        if message.get("photo"):
+            return "[Ảnh Telegram]"
+        if message.get("video") or message.get("video_note"):
+            return "[Video]"
+        if message.get("document"):
+            fname = (message.get("document") or {}).get("file_name") or ""
+            return f"[Tệp đính kèm: {fname}]" if fname else "[Tệp đính kèm]"
+        if message.get("sticker"):
+            emoji = (message.get("sticker") or {}).get("emoji") or ""
+            return f"[Sticker {emoji}]".strip() if emoji else "[Sticker]"
+        if message.get("voice"):
+            return "[Tin nhắn thoại]"
+        if message.get("audio"):
+            return "[Âm thanh]"
+        return ""
+
+    def handle_telegram_business_message(self, biz_msg: dict):
+        """Đồng bộ tin nhắn Telegram Business (bao gồm tin Chủ Bot tự nhắn cho khách trên app Telegram cá nhân)."""
+        if not isinstance(biz_msg, dict):
+            return
+        chat = biz_msg.get("chat") or {}
+        from_user = biz_msg.get("from") or {}
+        chat_id = str(chat.get("id") or "").strip()
+        from_id = str(from_user.get("id") or "").strip()
+
+        if from_id and chat_id and from_id != chat_id:
+            text = (biz_msg.get("text") or biz_msg.get("caption") or "").strip() or self._extract_telegram_media_label(biz_msg)
+            if not text:
+                return
+            peer_nm = " ".join(x for x in [chat.get("first_name"), chat.get("last_name")] if x).strip()
+            self.record_chat_message(
+                chat_id,
+                "out",
+                text,
+                sender_name=f"Bạn ({from_user.get('first_name') or 'Telegram'})",
+                username=chat.get("username") or "",
+                tag="tg_self_sync",
+                peer_name=peer_nm,
+            )
+            return
+
+        self.handle_incoming_message(biz_msg)
+
     def handle_incoming_message(self, message: dict):
         """Xử lý một tin nhắn nhận được từ khách"""
         chat = message.get("chat", {})
@@ -2855,7 +2926,37 @@ class TelegramBotService:
         first_name = from_user.get("first_name", "")
         text = (message.get("text") or message.get("caption") or "").strip()
 
+        sender_un_clean = (username or "").lower().lstrip("@")
+        is_owner_in_group = bool(is_group and user_id is not None and self.is_admin(str(user_id), sender_un_clean))
+        peer_nm = str(chat.get("title") or "").strip() if is_group else ""
+
         if not text:
+            media_lbl = self._extract_telegram_media_label(message)
+            if media_lbl and chat_id is not None:
+                try:
+                    self.record_user(from_user, chat_id)
+                    if is_owner_in_group:
+                        self.record_chat_message(
+                            str(chat_id),
+                            "out",
+                            media_lbl,
+                            sender_name=f"Bạn ({first_name or 'Telegram'})",
+                            username=username,
+                            tag="tg_self_sync",
+                            peer_name=peer_nm,
+                        )
+                    else:
+                        self.record_chat_message(
+                            str(chat_id),
+                            "in",
+                            media_lbl,
+                            sender_name=first_name or (f"@{username}" if username else str(user_id)),
+                            username=username,
+                            tag="incoming_media",
+                            peer_name=peer_nm,
+                        )
+                except Exception:
+                    pass
             return
 
         # Tự động kiểm tra sang ngày mới trước khi tiếp nhận bất kỳ tin nhắn nào
@@ -2866,14 +2967,26 @@ class TelegramBotService:
 
         # Lưu tin nhắn đến vào lịch sử khung chat 2 chiều
         try:
-            self.record_chat_message(
-                str(chat_id),
-                "in",
-                text,
-                sender_name=first_name or (f"@{username}" if username else str(user_id)),
-                username=username,
-                tag="incoming"
-            )
+            if is_owner_in_group:
+                self.record_chat_message(
+                    str(chat_id),
+                    "out",
+                    text,
+                    sender_name=f"Bạn ({first_name or 'Telegram'})",
+                    username=username,
+                    tag="tg_self_sync",
+                    peer_name=peer_nm,
+                )
+            else:
+                self.record_chat_message(
+                    str(chat_id),
+                    "in",
+                    text,
+                    sender_name=first_name or (f"@{username}" if username else str(user_id)),
+                    username=username,
+                    tag="incoming",
+                    peer_name=peer_nm,
+                )
         except Exception:
             pass
 
@@ -5352,6 +5465,9 @@ class TelegramBotService:
                             message = update.get("message") or update.get("channel_post") or update.get("edited_message")
                             if message:
                                 self.handle_incoming_message(message)
+                            biz_msg = update.get("business_message") or update.get("edited_business_message")
+                            if biz_msg:
+                                self.handle_telegram_business_message(biz_msg)
                     else:
                         err = data.get("description", "")
                         if "Conflict" in err:
@@ -5426,6 +5542,9 @@ class TelegramBotService:
         thread_type = str(payload.get("thread_type", "user")).strip().lower()
         sender_uid = str(payload.get("sender_uid") or thread_id).strip()
         sender_name = str(payload.get("sender_name") or sender_uid).strip()
+        peer_name = str(payload.get("peer_name") or "").strip()
+        is_self = bool(payload.get("is_self", False))
+        is_media = bool(payload.get("is_media", False))
         text = str(payload.get("text") or "").strip()
         reply_text = str(payload.get("reply_text") or "").strip()
         msg_id = payload.get("message_id") or int(time.time() * 1000)
@@ -5436,21 +5555,76 @@ class TelegramBotService:
         zalo_chat_id = format_zalo_chat_id(thread_id, thread_type)
         zalo_from_id = format_zalo_chat_id(sender_uid, "user")
         display_label = f"[Zalo] {sender_name}" if not sender_name.startswith("[Zalo]") else sender_name
+        peer_label = f"[Zalo] {peer_name}" if (peer_name and not peer_name.startswith("[Zalo]")) else peer_name
+
+        # 1. Tin nhắn do chính người dùng tự nhắn từ app Zalo (điện thoại / PC): chỉ đồng bộ vào khung chat, KHÔNG parse thành lệnh/cược
+        if is_self:
+            try:
+                if peer_label:
+                    if not hasattr(self, "known_users") or not isinstance(self.known_users, dict):
+                        self.known_users = {}
+                    existing_ku = self.known_users.get(zalo_chat_id) or {}
+                    existing_fn = str(existing_ku.get("first_name") or "").strip()
+                    if not existing_fn or existing_fn == zalo_chat_id or is_zalo_target(existing_fn):
+                        self.known_users[zalo_chat_id] = {
+                            "user_id": zalo_chat_id,
+                            "chat_id": zalo_chat_id,
+                            "username": "",
+                            "first_name": peer_label,
+                            "updated_at": now_vn().strftime("%H:%M:%S %d/%m"),
+                        }
+                        self.save_known_users()
+                self.record_chat_message(
+                    zalo_chat_id,
+                    "out",
+                    text,
+                    sender_name=f"Bạn ({sender_name} - Zalo)" if sender_name else "Bạn (Zalo)",
+                    tag="zalo_self_sync",
+                    peer_name=peer_label,
+                )
+            except Exception as e:
+                self.log(f"⚠️ Lỗi đồng bộ tin tự nhắn Zalo ({zalo_chat_id}): {e}", "WARN")
+            return {"success": True, "chat_id": zalo_chat_id, "synced_self": True}
+
+        # 2. Tin media/ảnh/sticker từ khách Zalo: ghi vào khung chat, không chạy parser cược
+        if is_media:
+            try:
+                self.record_chat_message(
+                    zalo_chat_id,
+                    "in",
+                    text,
+                    sender_name=display_label,
+                    tag="zalo_media",
+                    peer_name=peer_label,
+                )
+            except Exception as e:
+                self.log(f"⚠️ Lỗi ghi nhận media Zalo ({zalo_chat_id}): {e}", "WARN")
+            return {"success": True, "chat_id": zalo_chat_id, "media_only": True}
+
+        chat_first_name = (
+            peer_label
+            if (thread_type != "group" and peer_label and display_label == f"[Zalo] {sender_uid}")
+            else display_label
+        )
 
         # Chuẩn hóa sang cùng cấu trúc message của handle_incoming_message để dùng chung toàn bộ parser/balancer/hạn mức/cổ đông
+        chat_obj = {
+            "id": zalo_chat_id,
+            "first_name": chat_first_name,
+            "username": "",
+            "type": "group" if thread_type == "group" else "private",
+        }
+        if thread_type == "group" and peer_label:
+            chat_obj["title"] = peer_label
+
         normalized_msg = {
             "message_id": msg_id,
             "channel": "zalo",
-            "chat": {
-                "id": zalo_chat_id,
-                "first_name": display_label,
-                "username": zalo_chat_id,
-                "type": "group" if thread_type == "group" else "private",
-            },
+            "chat": chat_obj,
             "from": {
                 "id": zalo_from_id,
                 "first_name": display_label,
-                "username": zalo_chat_id,
+                "username": "",
             },
             "text": text,
         }
