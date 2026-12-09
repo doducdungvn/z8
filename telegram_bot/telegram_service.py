@@ -173,6 +173,15 @@ class TelegramBotService:
                         cfg["owner_chat_id"] = os.environ.get("OWNER_CHAT_ID")
                     if os.environ.get("ADMIN_PASSWORD") and not cfg.get("admin_password"):
                         cfg["admin_password"] = os.environ.get("ADMIN_PASSWORD")
+                    cfg.setdefault("tool_name", "Z8™")
+                    ch_mode = str(cfg.get("channel_mode") or "").strip().lower()
+                    if ch_mode not in ("zalo", "telegram", "both"):
+                        ch_mode = "both" if cfg.get("zalo_enabled", True) else "telegram"
+                    cfg["channel_mode"] = ch_mode
+                    cfg["zalo_enabled"] = ch_mode in ("zalo", "both")
+                    cfg["telegram_enabled"] = ch_mode in ("telegram", "both")
+                    if "setup_completed" not in cfg:
+                        cfg["setup_completed"] = bool(str(cfg.get("bot_token") or "").strip())
                     return cfg
             except Exception as e:
                 self.log(f"Lỗi đọc config.json: {e}", "WARN")
@@ -220,7 +229,11 @@ class TelegramBotService:
             "admin_password": "123456",
             "authenticated_admins": [],
             "shareholders": [],
-            "zalo_enabled": True
+            "tool_name": "Z8™",
+            "channel_mode": "both",
+            "telegram_enabled": True,
+            "zalo_enabled": True,
+            "setup_completed": False
         }
         self.save_config(default_cfg)
         return default_cfg
@@ -2296,11 +2309,15 @@ class TelegramBotService:
             if not ok:
                 self.log(f"Lỗi gửi ảnh Zalo tới {z_target}: {err}", "WARN")
                 return False, err
+            if err:
+                self.log(f"Cảnh báo gửi ảnh Zalo tới {z_target}: {err}", "WARN")
             try:
-                self.record_chat_message(str(z_target), "out", f"[Ảnh {filename}] {strip_html_for_zalo(caption)}", sender_name="Bot (Zalo)", tag=tag)
+                plain_cap = strip_html_for_zalo(caption)
+                chat_txt = plain_cap if (err and "từ chối gửi ảnh" in err) else f"[Ảnh {filename}] {plain_cap}"
+                self.record_chat_message(str(z_target), "out", chat_txt, sender_name="Bot (Zalo)", tag=tag)
             except Exception:
                 pass
-            return True, ""
+            return True, err or ""
 
         # ========== KÊNH TELEGRAM ==========
         token = self.config.get("bot_token", "").strip()
@@ -5698,7 +5715,7 @@ class TelegramBotService:
             pass
 
         try:
-            while self.is_running and getattr(self, "_polling_generation", 0) == current_gen:
+            while self.is_running and getattr(self, "_polling_generation", 0) == current_gen and bool(self.config.get("telegram_enabled", True)):
                 try:
                     # Tự động rà soát và xóa dấu vết cược sau 24h (chạy mỗi 60 giây)
                     now_ts = time.time()
@@ -5931,16 +5948,29 @@ class TelegramBotService:
             return {"success": False, "error": str(e)}
 
     def start(self) -> dict:
-        """Bật bot chạy chế độ tự động (auto) — hỗ trợ chạy song song Telegram + Zalo Web"""
+        """Bật bot chạy chế độ tự động (auto) — hỗ trợ chạy song song Telegram + Zalo Web hoặc chạy riêng 1 kênh."""
         self.config["bot_mode"] = "auto"
+        ch_mode = str(self.config.get("channel_mode") or "both").strip().lower()
+        if ch_mode not in ("zalo", "telegram", "both"):
+            ch_mode = "both"
+        self.config["channel_mode"] = ch_mode
+        tg_enabled = (ch_mode in ("telegram", "both")) and bool(self.config.get("telegram_enabled", True))
+        zalo_enabled = (ch_mode in ("zalo", "both")) and bool(self.config.get("zalo_enabled", True))
+        self.config["telegram_enabled"] = tg_enabled
+        self.config["zalo_enabled"] = zalo_enabled
         self.save_config()
 
-        has_tg_token = bool(self.config.get("bot_token", "").strip())
+        if not tg_enabled and not zalo_enabled:
+            return {"status": "error", "message": "Chưa bật kênh Zalo hoặc Telegram nào."}
+
+        has_tg_token = bool(self.config.get("bot_token", "").strip()) if tg_enabled else False
         tg_check = self.check_bot_token() if has_tg_token else {"valid": False, "error": "Chưa nhập Telegram Bot Token"}
-        zalo_enabled = bool(self.config.get("zalo_enabled", True))
         zalo_st = self.zalo.get_status(auto_start=zalo_enabled) if zalo_enabled else {"connected": False}
 
-        if not tg_check.get("valid") and not zalo_st.get("connected"):
+        if not tg_enabled:
+            self._polling_generation = getattr(self, "_polling_generation", 0) + 1
+
+        if (not tg_enabled or not tg_check.get("valid")) and not zalo_st.get("connected"):
             if zalo_enabled:
                 # Vẫn bật chế độ auto để sẵn sàng nhận Zalo ngay khi người dùng quét QR
                 self.is_running = True
@@ -5957,22 +5987,23 @@ class TelegramBotService:
             self.keepalive_thread.start()
 
         self.is_running = True
-        if tg_check.get("valid") and not (self.polling_thread and self.polling_thread.is_alive()):
+        if tg_enabled and tg_check.get("valid") and not (self.polling_thread and self.polling_thread.is_alive()):
             self._polling_generation = getattr(self, "_polling_generation", 0) + 1
             self.polling_thread = threading.Thread(target=self.poll_updates, daemon=True)
             self.polling_thread.start()
 
         active_channels = []
-        if tg_check.get("valid"):
+        if tg_enabled and tg_check.get("valid"):
             active_channels.append("Telegram")
-        if zalo_st.get("connected"):
+        if zalo_enabled and zalo_st.get("connected"):
             active_channels.append("Zalo Web")
-        ch_label = " + ".join(active_channels) if active_channels else "Sẵn sàng (chờ quét QR Zalo)"
+        ch_label = " + ".join(active_channels) if active_channels else "Sẵn sàng (chờ kết nối kênh)"
         self.log(f"Bot zLo đã BẬT (Chế độ Tự Động — Kênh: {ch_label}).", "SUCCESS")
 
         return {
             "status": "started",
             "bot_mode": "auto",
+            "channel_mode": ch_mode,
             "running": True,
             "info": tg_check.get("info"),
             "zalo_status": zalo_st,

@@ -253,11 +253,11 @@ def format_xsmb_message(kq: dict) -> str:
     lines = [
         f"🎯 <b>KẾT QUẢ XỔ SỐ MIỀN BẮC - {date_str}</b>",
         f"<i>Trạng thái: {status}</i>",
-        "━━━━━━━━━━━━━━━━━━",
+        "━━━━━━━━━",
         f"👑 <b>Giải Đặc Biệt:</b> <code>{db}</code>",
         f"🔴 <b>ĐỀ (2 số cuối):</b> <b>{de}</b>",
         f"🟣 <b>3 CÀNG:</b> <b>{c3}</b>",
-        "━━━━━━━━━━━━━━━━━━",
+        "━━━━━━━━━",
         "🔵 <b>Lô 2 số (27 giải):</b>"
     ]
 

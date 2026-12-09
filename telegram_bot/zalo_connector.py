@@ -53,6 +53,23 @@ def strip_html_for_zalo(text: str) -> str:
     return html.unescape(s).strip()
 
 
+def convert_image_to_jpeg(image_bytes: bytes) -> bytes:
+    """Chuyển đổi ảnh PNG/BMP/WebP sang JPEG chất lượng cao làm phương án dự phòng cho Zalo."""
+    if not image_bytes or image_bytes.startswith(b"\xff\xd8"):
+        return b""
+    try:
+        from io import BytesIO
+        from PIL import Image
+
+        with Image.open(BytesIO(image_bytes)) as img:
+            rgb_img = img.convert("RGB")
+            out = BytesIO()
+            rgb_img.save(out, format="JPEG", quality=95, subsampling=0, optimize=True)
+            return out.getvalue()
+    except Exception:
+        return b""
+
+
 class ZaloBridgeConnector:
     def __init__(self, bridge_port: int = 5007, backend_port: int = 5005):
         self.bridge_port = int(os.environ.get("ZALO_BRIDGE_PORT", bridge_port))
@@ -222,21 +239,27 @@ class ZaloBridgeConnector:
             if not ok:
                 return False, err
         clean_caption = strip_html_for_zalo(caption)
+        fname = filename or "kqxs.png"
+        payload = {
+            "thread_id": thread_id,
+            "thread_type": thread_type,
+            "caption": clean_caption,
+            "image_base64": base64.b64encode(image_bytes).decode("ascii"),
+            "filename": fname,
+        }
+        jpg_bytes = convert_image_to_jpeg(image_bytes)
+        if jpg_bytes:
+            payload["jpeg_base64"] = base64.b64encode(jpg_bytes).decode("ascii")
+            payload["jpeg_filename"] = re.sub(r"\.[^.]+$", ".jpg", fname) if "." in fname else f"{fname}.jpg"
         try:
             r = requests.post(
                 f"{self.base_url}/zalo/send_image",
-                json={
-                    "thread_id": thread_id,
-                    "thread_type": thread_type,
-                    "caption": clean_caption,
-                    "image_base64": base64.b64encode(image_bytes).decode("ascii"),
-                    "filename": filename or "kqxs.png",
-                },
-                timeout=20,
+                json=payload,
+                timeout=35,
             )
             data = r.json()
             if data.get("success"):
-                return True, ""
-            return False, data.get("error") or "Gửi ảnh Zalo thất bại."
+                return True, str(data.get("warning") or "")
+            return False, str(data.get("error") or "Gửi ảnh Zalo thất bại.")
         except Exception as e:
             return False, f"Lỗi kết nối Zalo Bridge khi gửi ảnh: {e}"

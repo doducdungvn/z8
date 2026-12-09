@@ -19,7 +19,7 @@ from flask import Flask, request, jsonify, send_from_directory
 sys.path.append(os.path.dirname(__file__))
 
 from telegram_service import bot_service, now_vn
-from auth import require_admin, generate_admin_token, verify_admin_auth
+from auth import require_admin, generate_admin_token, verify_admin_auth, get_provided_auth
 from lottery_engine import (
     fetch_xsmb,
     calculate_board_accounting,
@@ -162,7 +162,13 @@ def get_status():
         "settled_time": settle_st.get("settled_time", ""),
         "settle_status": settle_st,
         "local_ips": get_local_ip_addresses(),
+        "tool_name": bot_service.config.get("tool_name") or "Z8™",
+        "channel_mode": bot_service.config.get("channel_mode", "both"),
+        "telegram_enabled": bool(bot_service.config.get("telegram_enabled", True)),
         "zalo_enabled": bool(bot_service.config.get("zalo_enabled", True)),
+        "setup_completed": bool(bot_service.config.get("setup_completed", False)),
+        "needs_setup": not bool(bot_service.config.get("setup_completed", False)),
+        "is_default_password": str(bot_service.config.get("admin_password", "123456")).strip() == "123456",
         "zalo_status": bot_service.zalo.get_status(auto_start=False),
         "last_contractor_settlement": getattr(bot_service, "last_contractor_settlement", None)
     })
@@ -220,10 +226,23 @@ def update_config():
     data = request.json or {}
     current = bot_service.config
 
+    if "tool_name" in data:
+        tname = str(data.get("tool_name") or "").strip()
+        current["tool_name"] = tname or "Z8™"
+    if "channel_mode" in data:
+        ch_mode = str(data.get("channel_mode") or "").strip().lower()
+        if ch_mode in ("zalo", "telegram", "both"):
+            current["channel_mode"] = ch_mode
+            current["zalo_enabled"] = ch_mode in ("zalo", "both")
+            current["telegram_enabled"] = ch_mode in ("telegram", "both")
+    if "telegram_enabled" in data and "channel_mode" not in data:
+        current["telegram_enabled"] = bool(data["telegram_enabled"])
     if "bot_token" in data:
         current["bot_token"] = str(data["bot_token"]).strip()
-    if "zalo_enabled" in data:
+    if "zalo_enabled" in data and "channel_mode" not in data:
         current["zalo_enabled"] = bool(data["zalo_enabled"])
+    if "setup_completed" in data:
+        current["setup_completed"] = bool(data["setup_completed"])
     if "allowed_senders" in data:
         current["allowed_senders"] = data["allowed_senders"]
     if "shareholders" in data:
@@ -352,6 +371,141 @@ def update_config():
     except Exception:
         pass
     return jsonify({"success": True, "config": safe_cfg})
+
+
+def _authorize_quick_setup(data: dict) -> tuple[bool, str]:
+    """Xác thực cho wizard Thiết lập nhanh:
+    - Chấp nhận token/header quản trị hợp lệ, HOẶC `current_password` khớp với mật khẩu hiện tại,
+    - HOẶC cho phép đi qua ở lần thiết lập đầu tiên khi `setup_completed == False` và mật khẩu vẫn là mặc định `123456`.
+    - Tuyệt đối KHÔNG vượt kiểm tra nếu mật khẩu đã được đổi khác `123456`.
+    """
+    actual_pwd = str(bot_service.config.get("admin_password", "123456")).strip()
+    provided = get_provided_auth()
+    if provided and verify_admin_auth(provided, actual_pwd):
+        return True, actual_pwd
+    cur_pwd = str((data or {}).get("current_password") or "").strip()
+    if cur_pwd and verify_admin_auth(cur_pwd, actual_pwd):
+        return True, actual_pwd
+    if not bool(bot_service.config.get("setup_completed", False)) and actual_pwd == "123456":
+        return True, actual_pwd
+    return False, "Mật khẩu quản trị hiện tại không đúng!"
+
+
+@app.route("/api/bot/quick_setup/unlock", methods=["POST"])
+def quick_setup_unlock():
+    data = request.get_json(silent=True) or {}
+    ok, res_msg = _authorize_quick_setup(data)
+    if not ok:
+        return jsonify({"success": False, "error": res_msg}), 401
+
+    changed = False
+    if "tool_name" in data:
+        tname = str(data.get("tool_name") or "").strip()
+        if tname:
+            bot_service.config["tool_name"] = tname
+            changed = True
+    new_pwd = str(data.get("new_password") or "").strip()
+    if new_pwd:
+        if len(new_pwd) < 4:
+            return jsonify({"success": False, "error": "Mật khẩu mới phải có ít nhất 4 ký tự!"}), 400
+        bot_service.config["admin_password"] = new_pwd
+        changed = True
+    if changed:
+        bot_service.save_config(bot_service.config)
+
+    active_pwd = str(bot_service.config.get("admin_password", "123456")).strip()
+    return jsonify({
+        "success": True,
+        "token": generate_admin_token(active_pwd),
+        "tool_name": bot_service.config.get("tool_name") or "Z8™",
+    })
+
+
+@app.route("/api/bot/quick_setup", methods=["POST"])
+def quick_setup_save():
+    data = request.get_json(silent=True) or {}
+    ok, res_msg = _authorize_quick_setup(data)
+    if not ok:
+        return jsonify({"success": False, "error": res_msg}), 401
+
+    current = bot_service.config
+    if "tool_name" in data:
+        tname = str(data.get("tool_name") or "").strip()
+        current["tool_name"] = tname or "Z8™"
+
+    new_pwd = str(data.get("new_password") or "").strip()
+    if new_pwd:
+        if len(new_pwd) < 4:
+            return jsonify({"success": False, "error": "Mật khẩu mới phải có ít nhất 4 ký tự!"}), 400
+        current["admin_password"] = new_pwd
+
+    ch_mode = str(data.get("channel_mode") or current.get("channel_mode") or "both").strip().lower()
+    if ch_mode not in ("zalo", "telegram", "both"):
+        ch_mode = "both"
+    current["channel_mode"] = ch_mode
+    current["zalo_enabled"] = ch_mode in ("zalo", "both")
+    current["telegram_enabled"] = ch_mode in ("telegram", "both")
+
+    if "bot_token" in data:
+        current["bot_token"] = str(data.get("bot_token") or "").strip()
+    if "owner_chat_id" in data:
+        current["owner_chat_id"] = str(data.get("owner_chat_id") or "").strip()
+    if "target_recipient" in data:
+        current["target_recipient"] = str(data.get("target_recipient") or "").strip()
+    if "allowed_senders" in data:
+        raw_allowed = data.get("allowed_senders")
+        if isinstance(raw_allowed, str):
+            current["allowed_senders"] = [x.strip() for x in re.split(r"[,;\n]+", raw_allowed) if x.strip()] or ["*"]
+        elif isinstance(raw_allowed, list):
+            current["allowed_senders"] = [str(x).strip() for x in raw_allowed if str(x or "").strip()] or ["*"]
+    if "mode" in data and data["mode"] in ("instant", "batch"):
+        current["mode"] = data["mode"]
+
+    if isinstance(data.get("retain_config"), dict):
+        merged_retain = dict(current.get("retain_config") or {})
+        merged_retain.update(data["retain_config"])
+        current["retain_config"] = merged_retain
+
+    bool_keys = [
+        "auto_reply_client",
+        "auto_forward_excess",
+        "check_recipient_ack",
+        "forward_contractor_to_owner",
+        "forward_client_to_owner",
+        "auto_fetch_kqxs_daily",
+        "auto_notify_kqxs_owner",
+        "ok_detail_client",
+        "ok_detail_contractor",
+        "cancel_detail_client",
+        "cancel_detail_contractor",
+    ]
+    for bk in bool_keys:
+        if bk in data:
+            current[bk] = bool(data[bk])
+
+    if "kqxs_notify_recipients" in data:
+        current["kqxs_notify_recipients"] = bot_service._normalize_recipients_input(data.get("kqxs_notify_recipients"))
+
+    current["setup_completed"] = bool(data.get("setup_completed", True))
+    bot_service.save_config(current)
+
+    start_res = None
+    if bool(data.get("start_bot_now")):
+        try:
+            start_res = bot_service.start()
+        except Exception as ex:
+            start_res = {"status": "error", "message": str(ex)}
+
+    safe_cfg = dict(bot_service.config)
+    safe_cfg["has_admin_password"] = bool(safe_cfg.get("admin_password"))
+    safe_cfg.pop("admin_password", None)
+    active_pwd = str(bot_service.config.get("admin_password", "123456")).strip()
+    return jsonify({
+        "success": True,
+        "token": generate_admin_token(active_pwd),
+        "config": safe_cfg,
+        "start_result": start_res,
+    })
 
 
 @app.route("/api/bot/cleanup_history", methods=["POST"])
@@ -543,6 +697,27 @@ def clear_chat_history_route():
 def get_known_users():
     bot_service.known_users = bot_service.load_known_users()
     return jsonify(bot_service.known_users)
+
+
+@app.route("/api/bot/contacts/export", methods=["GET", "POST"])
+@require_admin(lambda: bot_service)
+def export_contacts_backup_route():
+    data = (request.get_json(silent=True) or {}) if request.method == "POST" else {}
+    extra_kqxs = data.get("kqxs_notify_recipients") if "kqxs_notify_recipients" in data else None
+    return jsonify(bot_service.export_contacts_backup(extra_kqxs_recipients=extra_kqxs))
+
+
+@app.route("/api/bot/contacts/import", methods=["POST"])
+@require_admin(lambda: bot_service)
+def import_contacts_backup_route():
+    data = request.get_json(silent=True) or {}
+    backup = data.get("backup") if isinstance(data.get("backup"), dict) else data
+    res = bot_service.import_contacts_backup(
+        backup,
+        restore_kqxs_recipients=bool(data.get("restore_kqxs_recipients", True)),
+        replace_kqxs_recipients=bool(data.get("replace_kqxs_recipients", True)),
+    )
+    return jsonify(res), (200 if res.get("success") else 400)
 
 
 @app.route("/api/bot/known_users/<user_id>", methods=["DELETE", "POST"])
@@ -1166,7 +1341,7 @@ def zalo_logout():
 @app.route("/api/zalo/contacts", methods=["GET"])
 @require_admin(lambda: bot_service)
 def zalo_contacts():
-    res = bot_service.zalo.get_contacts()
+    res = bot_service.get_merged_zalo_contacts(prefer_live=True)
     return jsonify(res), (200 if res.get("success") else 400)
 
 
