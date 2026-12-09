@@ -8047,12 +8047,19 @@ function resetTable() {
                     <button type="button" onclick="refreshZaloStatus(true)" class="px-2 py-1 bg-white hover:bg-slate-100 dark:bg-dark-800 text-slate-700 dark:text-slate-200 rounded-xs font-semibold text-[11px] border border-slate-300 dark:border-slate-600 cursor-pointer" title="Kiểm tra trạng thái Zalo Web">
                       <i class="fa-solid fa-rotate"></i>
                     </button>
-                    <button type="button" onclick="toggleZaloContacts()" class="px-2 py-1 bg-sky-700 hover:bg-sky-600 text-white rounded-xs font-semibold text-[11px] cursor-pointer" title="Xem danh bạ & nhóm Zalo để chọn Chủ thầu / Khách">
+                    <button type="button" onclick="toggleZaloContacts()" class="px-2 py-1 bg-sky-700 hover:bg-sky-600 text-white rounded-xs font-semibold text-[11px] cursor-pointer" title="Xem danh bạ & nhóm Zalo để chọn Chủ thầu / Khách / KQXS">
                       <i class="fa-solid fa-address-book"></i> Danh bạ Zalo
+                    </button>
+                    <button type="button" onclick="exportContactsBackup()" class="px-2 py-1 bg-amber-600 hover:bg-amber-500 text-white rounded-xs font-semibold text-[11px] cursor-pointer" title="Backup toàn bộ danh bạ Telegram + Zalo + Danh sách nhận KQXS ra file JSON">
+                      <i class="fa-solid fa-download"></i> Backup DB
+                    </button>
+                    <button type="button" onclick="triggerImportContacts()" class="px-2 py-1 bg-teal-600 hover:bg-teal-500 text-white rounded-xs font-semibold text-[11px] cursor-pointer" title="Nạp lại danh bạ Telegram + Zalo + Danh sách nhận KQXS từ file JSON">
+                      <i class="fa-solid fa-upload"></i> Nạp DB
                     </button>
                     <button type="button" onclick="logoutZaloWeb()" class="px-2 py-1 bg-rose-50 hover:bg-rose-100 dark:bg-rose-900/30 text-rose-600 dark:text-rose-400 rounded-xs font-semibold text-[11px] border border-rose-200 dark:border-rose-800 cursor-pointer" title="Đăng xuất Zalo Web">
                       <i class="fa-solid fa-right-from-bracket"></i>
                     </button>
+                    <input type="file" id="tgInputImportContactsFile" accept=".json,application/json" class="hidden">
                   </div>
                 </div>
                 <!-- Khung hiển thị mã QR Zalo Web -->
@@ -8284,9 +8291,15 @@ function resetTable() {
                   <div class="ml-6 p-2 bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60 rounded-xs space-y-1.5">
                     <div class="flex flex-wrap items-center justify-between gap-1.5">
                       <span class="text-[11px] font-semibold text-emerald-800 dark:text-emerald-300">Danh sách người nhận KQXS tự động:</span>
-                      <div class="flex items-center gap-1.5">
+                      <div class="flex flex-wrap items-center gap-1">
                         <button type="button" id="tgBtnPickKqxsRecipients" class="px-2 py-0.5 bg-sky-600 hover:bg-sky-700 text-white rounded-xs text-[11px] font-semibold cursor-pointer" title="Chọn nhiều người nhận từ danh bạ Telegram & Zalo">
                           <i class="fa-solid fa-user-check"></i> Chọn người nhận
+                        </button>
+                        <button type="button" onclick="exportContactsBackup()" class="px-2 py-0.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xs text-[11px] font-semibold cursor-pointer" title="Backup danh bạ & danh sách người nhận KQXS ra file JSON">
+                          <i class="fa-solid fa-download"></i> Backup
+                        </button>
+                        <button type="button" onclick="triggerImportContacts()" class="px-2 py-0.5 bg-teal-600 hover:bg-teal-700 text-white rounded-xs text-[11px] font-semibold cursor-pointer" title="Nạp lại danh bạ & danh sách người nhận KQXS từ file JSON">
+                          <i class="fa-solid fa-upload"></i> Nạp
                         </button>
                         <button type="button" id="tgBtnTestSendKqxs" class="px-2 py-0.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xs text-[11px] font-semibold cursor-pointer" title="Gửi thử bảng KQXS (kèm ảnh 27 giải + Đầu/Lô tô) ngay tới danh sách bên dưới">
                           <i class="fa-solid fa-paper-plane"></i> Gửi thử KQXS
@@ -13356,18 +13369,26 @@ function resetTable() {
           const inp = document.getElementById('tgInputAllowedSenders');
           if (inp) {
             const cur = inp.value.split(',').map(s => s.trim()).filter(Boolean);
-            if (!cur.includes(zId)) cur.push(zId);
+            if (!cur.some(x => x.toLowerCase() === zId.toLowerCase())) cur.push(zId);
             inp.value = cur.join(', ');
           }
           alert(`Đã thêm ${zId} vào danh sách Khách được phép gửi! Hãy bấm "Lưu Kết Nối & Phân Quyền".`);
+        } else if (role === 'kqxs') {
+          const inp = document.getElementById('tgInputKqxsRecipients');
+          if (inp) {
+            const cur = inp.value.split(/[,;\n]+/).map(s => s.trim()).filter(Boolean);
+            if (!cur.some(x => x.toLowerCase() === zId.toLowerCase())) cur.push(zId);
+            inp.value = cur.join(', ');
+          }
+          alert(`Đã thêm ${zId} vào Danh sách người nhận KQXS tự động! Hãy bấm "Lưu cấu hình".`);
         }
       }
       window.assignZaloContact = assignZaloContact;
 
-      async function toggleZaloContacts() {
+      async function toggleZaloContacts(forceOpen = false) {
         const box = document.getElementById('zaloContactsContainer');
         if (!box) return;
-        if (!box.classList.contains('hidden')) {
+        if (!forceOpen && !box.classList.contains('hidden')) {
           box.classList.add('hidden');
           return;
         }
@@ -13377,7 +13398,7 @@ function resetTable() {
           const res = await callBotApi("/api/zalo/contacts", { timeout: 15000 });
           const data = await res.json().catch(() => ({}));
           if (!res.ok || !data.success) {
-            box.innerHTML = `<div class="text-rose-600 font-semibold">⚠️ ${data.error || 'Hãy đăng nhập Zalo Web trước.'}</div>`;
+            box.innerHTML = `<div class="text-rose-600 font-semibold">⚠️ ${data.error || 'Hãy đăng nhập Zalo Web hoặc bấm "Nạp DB" từ file backup.'}</div>`;
             return;
           }
           const friends = data.friends || [];
@@ -13386,33 +13407,140 @@ function resetTable() {
             box.innerHTML = `<div class="text-slate-500 italic">Chưa tải được bạn bè/nhóm nào.</div>`;
             return;
           }
-          const renderItem = (item, icon) => `
-            <div class="flex items-center justify-between gap-1.5 py-1 border-b border-slate-100 dark:border-slate-800 last:border-0">
+          const renderItem = (item, icon) => {
+            const searchTxt = `${item.name || ''} ${item.id || ''}`.toLowerCase().replace(/"/g, '&quot;');
+            const safeIdJs = item.id.replace(/'/g, "\\'");
+            return `
+            <div class="zalo-contact-row flex items-center justify-between gap-1.5 py-1 border-b border-slate-100 dark:border-slate-800 last:border-0" data-search="${searchTxt}">
               <div class="min-w-0 truncate">
                 <span class="font-bold text-slate-800 dark:text-slate-100">${icon} ${escapeHtmlChat(item.name)}</span>
                 <span class="text-[10px] font-mono text-slate-500 ml-1">${escapeHtmlChat(item.id)}</span>
               </div>
               <div class="flex items-center gap-1 shrink-0">
-                <button type="button" onclick="assignZaloContact('${item.id.replace(/'/g, "\\'")}', 'contractor')" class="px-1.5 py-0.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xs text-[10px] font-bold cursor-pointer">Chủ thầu</button>
-                <button type="button" onclick="assignZaloContact('${item.id.replace(/'/g, "\\'")}', 'client')" class="px-1.5 py-0.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xs text-[10px] font-bold cursor-pointer">+ Khách</button>
+                <button type="button" onclick="assignZaloContact('${safeIdJs}', 'contractor')" class="px-1.5 py-0.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xs text-[10px] font-bold cursor-pointer">Chủ thầu</button>
+                <button type="button" onclick="assignZaloContact('${safeIdJs}', 'client')" class="px-1.5 py-0.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xs text-[10px] font-bold cursor-pointer">+ Khách</button>
+                <button type="button" onclick="assignZaloContact('${safeIdJs}', 'kqxs')" class="px-1.5 py-0.5 bg-amber-600 hover:bg-amber-500 text-white rounded-xs text-[10px] font-bold cursor-pointer" title="Thêm vào Danh sách nhận KQXS tự động">+ KQXS</button>
               </div>
-            </div>
-          `;
+            </div>`;
+          };
           let html = '';
+          if (data.from_cache) {
+            html += `<div class="p-1.5 mb-1 rounded-xs bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-200 text-[10.5px] font-semibold">📂 Đang hiển thị danh bạ Zalo đã nạp từ Backup${data.updated_at ? ' (' + escapeHtmlChat(data.updated_at) + ')' : ''}.</div>`;
+          }
+          html += `<input type="text" id="zaloContactsSearchInput" placeholder="🔍 Tìm tên hoặc ID nhóm/bạn Zalo..." class="w-full mb-1.5 px-2 py-1 text-[11px] border border-slate-300 dark:border-slate-600 rounded-xs bg-slate-50 dark:bg-dark-800">`;
           if (groups.length) {
             html += `<div class="font-bold text-blue-700 dark:text-blue-300 text-[10px] uppercase mt-0.5">Nhóm Zalo (${groups.length})</div>`;
             html += groups.map(g => renderItem(g, '👥')).join('');
           }
           if (friends.length) {
             html += `<div class="font-bold text-blue-700 dark:text-blue-300 text-[10px] uppercase mt-1.5">Bạn bè Zalo (${friends.length})</div>`;
-            html += friends.slice(0, 80).map(f => renderItem(f, '👤')).join('');
+            html += friends.map(f => renderItem(f, '👤')).join('');
           }
           box.innerHTML = html;
+          const searchInp = document.getElementById('zaloContactsSearchInput');
+          if (searchInp) {
+            searchInp.addEventListener('input', () => {
+              const q = searchInp.value.trim().toLowerCase();
+              box.querySelectorAll('.zalo-contact-row').forEach(row => {
+                const match = !q || (row.getAttribute('data-search') || '').includes(q);
+                row.style.display = match ? '' : 'none';
+              });
+            });
+          }
         } catch (e) {
           box.innerHTML = `<div class="text-rose-600">Lỗi tải danh bạ Zalo: ${e.message}</div>`;
         }
       }
       window.toggleZaloContacts = toggleZaloContacts;
+
+      async function exportContactsBackup() {
+        try {
+          const inp = document.getElementById('tgInputKqxsRecipients');
+          const kqxsList = (inp?.value || '').split(/[,;\n]+/).map(s => s.trim()).filter(Boolean);
+          const res = await callBotApi("/api/bot/contacts/export", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ kqxs_notify_recipients: kqxsList })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || !data.success) {
+            alert(`⚠️ Không xuất được backup danh bạ: ${data.error || 'HTTP ' + res.status}`);
+            return;
+          }
+          const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json;charset=utf-8" });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          const now = new Date();
+          const stamp = `${now.getFullYear()}${String(now.getMonth()+1).padStart(2,'0')}${String(now.getDate()).padStart(2,'0')}_${String(now.getHours()).padStart(2,'0')}${String(now.getMinutes()).padStart(2,'0')}${String(now.getSeconds()).padStart(2,'0')}`;
+          a.href = url;
+          a.download = `z8_danhba_${stamp}.json`;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          URL.revokeObjectURL(url);
+
+          const tgCnt = Object.keys(data.telegram_contacts || {}).length;
+          const zfCnt = (data.zalo_contacts?.friends || []).length;
+          const zgCnt = (data.zalo_contacts?.groups || []).length;
+          const kqCnt = (data.kqxs_notify_recipients || []).length;
+          alert(`✅ Đã tải file backup danh bạ thành công!\n- Telegram: ${tgCnt} người\n- Zalo Bạn bè: ${zfCnt} | Nhóm: ${zgCnt}\n- Người nhận KQXS tự động: ${kqCnt}`);
+        } catch (e) {
+          alert("Lỗi xuất file backup danh bạ: " + e.message);
+        }
+      }
+      window.exportContactsBackup = exportContactsBackup;
+
+      function triggerImportContacts() {
+        const fileInp = document.getElementById('tgInputImportContactsFile');
+        if (!fileInp) return;
+        fileInp.value = '';
+        fileInp.click();
+      }
+      window.triggerImportContacts = triggerImportContacts;
+
+      const importContactsFileInp = document.getElementById('tgInputImportContactsFile');
+      if (importContactsFileInp) {
+        importContactsFileInp.addEventListener('change', async (ev) => {
+          const file = ev.target.files?.[0];
+          if (!file) return;
+          try {
+            const rawText = await file.text();
+            const parsed = JSON.parse(rawText);
+            const res = await callBotApi("/api/bot/contacts/import", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                backup: parsed,
+                restore_kqxs_recipients: true,
+                replace_kqxs_recipients: true
+              })
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || !data.success) {
+              alert(`⚠️ Lỗi nạp danh bạ: ${data.error || 'File backup không hợp lệ'}`);
+              return;
+            }
+            if (data.kqxs_restored && document.getElementById('tgInputKqxsRecipients')) {
+              document.getElementById('tgInputKqxsRecipients').value = (data.kqxs_notify_recipients || []).join(', ');
+            }
+            if (typeof ensureTgKnownUsersMap === 'function') {
+              await ensureTgKnownUsersMap(true);
+            }
+            const zaloBox = document.getElementById('zaloContactsContainer');
+            if (zaloBox && !zaloBox.classList.contains('hidden')) {
+              await toggleZaloContacts(true);
+            }
+            const kqxsPicker = document.getElementById('tgKqxsRecipientsPicker');
+            if (kqxsPicker && !kqxsPicker.classList.contains('hidden')) {
+              kqxsPicker.classList.add('hidden');
+              document.getElementById('tgBtnPickKqxsRecipients')?.click();
+            }
+            alert(`✅ Đã nạp thành công từ file backup!\n- Telegram: ${data.telegram_total} người (vừa nạp ${data.telegram_imported})\n- Zalo Bạn bè: ${data.zalo_friends_total} | Nhóm: ${data.zalo_groups_total}\n- Người nhận KQXS tự động: ${(data.kqxs_notify_recipients || []).length}`);
+          } catch (e) {
+            alert("Lỗi đọc file JSON backup: " + e.message);
+          }
+        });
+      }
 
       // Nút Bật/Tắt Bot (Tự động <-> Treo chờ duyệt)
       const btnToggle = document.getElementById('btnToggleBotRun');
@@ -13576,10 +13704,14 @@ function resetTable() {
             }
           } catch (_) {}
 
+          let zaloFromCacheNote = '';
           try {
             const zRes = await callBotApi("/api/zalo/contacts");
             if (zRes.ok) {
               const zData = await zRes.json();
+              if (zData.from_cache) {
+                zaloFromCacheNote = `<div class="text-[10px] text-amber-700 dark:text-amber-300 font-semibold px-1 pb-0.5">📂 Danh bạ Zalo đang dùng dữ liệu đã nạp từ Backup</div>`;
+              }
               if (zData.self && zData.self.id) {
                 pushItem(zData.self.id, `Chính Zalo chạy bot — ${zData.self.name || zData.self.uid} (Cloud của tôi)`, '🤖 Zalo Bot');
               }
@@ -13589,17 +13721,19 @@ function resetTable() {
           } catch (_) {}
 
           if (items.length === 0) {
-            picker.innerHTML = '<div class="text-slate-500 p-1">Chưa có danh bạ nào. Hãy nhập ID thủ công hoặc chat với Bot trước.</div>';
+            picker.innerHTML = '<div class="text-slate-500 p-1">Chưa có danh bạ nào. Hãy nhập ID thủ công, chat với Bot hoặc bấm <b>Nạp</b> để khôi phục từ file Backup.</div>';
             return;
           }
 
           const currentList = () => inp.value.split(/[,;\n]+/).map(s => s.trim()).filter(Boolean);
           const currentSet = new Set(currentList().map(s => s.toLowerCase()));
 
-          picker.innerHTML = items.map(it => {
+          const searchBoxHtml = `<input type="text" id="tgKqxsPickerSearch" placeholder="🔍 Tìm nhanh theo tên hoặc ID..." class="w-full mb-1 px-2 py-1 text-[11px] border border-slate-300 dark:border-slate-600 rounded-xs bg-slate-50 dark:bg-dark-900">`;
+          picker.innerHTML = zaloFromCacheNote + searchBoxHtml + items.map(it => {
             const checked = currentSet.has(it.id.toLowerCase()) ? 'checked' : '';
             const safeId = it.id.replace(/"/g, '&quot;');
-            return `<label class="flex items-center justify-between gap-2 p-1 hover:bg-emerald-50 dark:hover:bg-dark-700 rounded cursor-pointer">
+            const searchTxt = `${it.label} ${it.id}`.toLowerCase().replace(/"/g, '&quot;');
+            return `<label class="tg-kqxs-rec-row flex items-center justify-between gap-2 p-1 hover:bg-emerald-50 dark:hover:bg-dark-700 rounded cursor-pointer" data-search="${searchTxt}">
               <span class="flex items-center gap-1.5 truncate">
                 <input type="checkbox" class="tg-kqxs-rec-chk form-checkbox text-emerald-600 rounded-xs" value="${safeId}" ${checked}>
                 <span class="text-[10px] px-1 py-0.5 rounded bg-slate-100 dark:bg-dark-700 font-semibold">${it.badge}</span>
@@ -13608,6 +13742,16 @@ function resetTable() {
               <span class="font-mono text-[10px] text-sky-600 dark:text-sky-400 shrink-0">${it.id}</span>
             </label>`;
           }).join('');
+
+          const pickerSearch = document.getElementById('tgKqxsPickerSearch');
+          if (pickerSearch) {
+            pickerSearch.addEventListener('input', () => {
+              const q = pickerSearch.value.trim().toLowerCase();
+              picker.querySelectorAll('.tg-kqxs-rec-row').forEach(row => {
+                row.style.display = (!q || (row.getAttribute('data-search') || '').includes(q)) ? '' : 'none';
+              });
+            });
+          }
 
           picker.querySelectorAll('.tg-kqxs-rec-chk').forEach(chk => {
             chk.addEventListener('change', () => {
