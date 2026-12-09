@@ -23,6 +23,32 @@ const peerNameCache = new Map();
 const recentBotMsgIds = new Map();
 const recentBotPending = [];
 
+function markBotSendingBoth(origThreadId, targetThreadId, text, isMedia = false) {
+  markBotSending(targetThreadId, text, isMedia);
+  if (origThreadId && String(origThreadId) !== String(targetThreadId)) {
+    markBotSending(origThreadId, text, isMedia);
+  }
+}
+
+function resolveTargetThreadId(threadId, tType) {
+  if (tType === ThreadType.User && state.self_uid && threadId === state.self_uid && state.send2me_id) {
+    return state.send2me_id;
+  }
+  return threadId;
+}
+
+function formatZaloError(err, defaultStage = "send") {
+  const code = err?.code != null ? ` code=${err.code}` : "";
+  const stack = String(err?.stack || "");
+  let stage = defaultStage;
+  if (stack.includes("uploadAttachment")) {
+    stage = "uploadAttachment";
+  } else if (stack.includes("sendMessage")) {
+    stage = "sendMessage";
+  }
+  return `[${stage}${code}] ${err?.message || String(err)}`;
+}
+
 function pruneBotEchoCaches() {
   const now = Date.now();
   for (const [mid, ts] of recentBotMsgIds.entries()) {
@@ -146,6 +172,7 @@ const state = {
   status: "disconnected", // disconnected | waiting_scan | scanned | connected | expired | declined | error
   self_uid: "",
   self_name: "",
+  send2me_id: "",
   scanned_name: "",
   qr_base64: "",
   error: "",
@@ -224,10 +251,14 @@ async function attachApiAndStartListener(api) {
   currentApi = api;
   let selfUid = "";
   let selfName = "Tài khoản Zalo";
+  let send2meId = "";
 
   try {
     if (typeof api.getOwnId === "function") {
       selfUid = String(api.getOwnId() || "");
+    }
+    if (typeof api.getContext === "function") {
+      send2meId = String(api.getContext()?.loginInfo?.send2me_id || "");
     }
     if (typeof api.fetchAccountInfo === "function") {
       const info = await api.fetchAccountInfo();
@@ -244,6 +275,7 @@ async function attachApiAndStartListener(api) {
     status: "connected",
     self_uid: selfUid,
     self_name: selfName,
+    send2me_id: send2meId,
     qr_base64: "",
     error: ""
   });
@@ -334,7 +366,42 @@ function parseImageSizeFromBuffer(buf) {
   if (buf && buf.length >= 24 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4E && buf[3] === 0x47) {
     return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
   }
-  return { width: 1036, height: 540 };
+  // JPEG: SOI (0xFF 0xD8), scan markers for SOF0..SOF15 (excluding DHT 0xC4, JPG 0xC8, DAC 0xCC)
+  if (buf && buf.length >= 4 && buf[0] === 0xFF && buf[1] === 0xD8) {
+    let pos = 2;
+    while (pos + 1 < buf.length) {
+      if (buf[pos] !== 0xFF) {
+        pos++;
+        continue;
+      }
+      while (pos < buf.length && buf[pos] === 0xFF) {
+        pos++;
+      }
+      if (pos >= buf.length) break;
+      const marker = buf[pos];
+      if (marker === 0x00) {
+        pos++;
+        continue;
+      }
+      if (marker === 0x01 || (marker >= 0xD0 && marker <= 0xD9)) {
+        pos++;
+        continue;
+      }
+      if (pos + 2 >= buf.length) break;
+      const segLen = buf.readUInt16BE(pos + 1);
+      if (segLen < 2) break;
+      const isSof =
+        (marker >= 0xC0 && marker <= 0xC3) ||
+        (marker >= 0xC5 && marker <= 0xC7) ||
+        (marker >= 0xC9 && marker <= 0xCB) ||
+        (marker >= 0xCD && marker <= 0xCF);
+      if (isSof && pos + 7 < buf.length) {
+        return { width: buf.readUInt16BE(pos + 6), height: buf.readUInt16BE(pos + 4) };
+      }
+      pos += 1 + segLen;
+    }
+  }
+  return { width: 1036, height: 530 };
 }
 
 async function imageMetadataGetter(filePath) {
@@ -441,10 +508,11 @@ function stopCurrentApi() {
 
 function readJsonBody(req) {
   return new Promise((resolve) => {
-    let body = "";
-    req.on("data", (chunk) => (body += chunk));
+    const chunks = [];
+    req.on("data", (chunk) => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
     req.on("end", () => {
       try {
+        const body = Buffer.concat(chunks).toString("utf8");
         resolve(body ? JSON.parse(body) : {});
       } catch (_) {
         resolve({});
@@ -498,6 +566,7 @@ const server = http.createServer(async (req, res) => {
       status: "disconnected",
       self_uid: "",
       self_name: "",
+      send2me_id: "",
       qr_base64: "",
       error: ""
     });
@@ -516,13 +585,14 @@ const server = http.createServer(async (req, res) => {
     if (!threadId || !text) {
       return sendJson(res, 400, { success: false, error: "Thiếu thread_id hoặc nội dung tin nhắn." });
     }
+    const targetThreadId = resolveTargetThreadId(threadId, tType);
     try {
-      markBotSending(threadId, text, false);
-      const result = await currentApi.sendMessage({ msg: text }, threadId, tType);
+      markBotSendingBoth(threadId, targetThreadId, text, false);
+      const result = await currentApi.sendMessage({ msg: text }, targetThreadId, tType);
       markBotSentResult(result);
       return sendJson(res, 200, { success: true, result });
     } catch (err) {
-      return sendJson(res, 500, { success: false, error: err?.message || String(err) });
+      return sendJson(res, 500, { success: false, error: formatZaloError(err, "sendMessage") });
     }
   }
 
@@ -532,6 +602,8 @@ const server = http.createServer(async (req, res) => {
     const caption = String(body.caption || "").trim();
     const imageB64 = String(body.image_base64 || "").trim();
     const safeName = String(body.filename || "kqxs.png").replace(/[^a-zA-Z0-9._-]/g, "_") || "kqxs.png";
+    const jpegB64 = String(body.jpeg_base64 || "").trim();
+    const jpegSafeName = String(body.jpeg_filename || "").replace(/[^a-zA-Z0-9._-]/g, "_");
     const tType = String(body.thread_type || "user").toLowerCase() === "group" ? ThreadType.Group : ThreadType.User;
 
     if (!currentApi || !state.connected) {
@@ -540,26 +612,147 @@ const server = http.createServer(async (req, res) => {
     if (!threadId || !imageB64) {
       return sendJson(res, 400, { success: false, error: "Thiếu thread_id hoặc dữ liệu ảnh." });
     }
-    try {
-      const imgBuf = Buffer.from(imageB64, "base64");
-      const { width, height } = parseImageSizeFromBuffer(imgBuf);
-      const attachment = {
-        data: imgBuf,
-        filename: safeName.toLowerCase().endsWith(".png") ? safeName : `${safeName}.png`,
+
+    const targetThreadId = resolveTargetThreadId(threadId, tType);
+    const imgBuf = Buffer.from(imageB64, "base64");
+    const isJpgPrimary = imgBuf.length >= 2 && imgBuf[0] === 0xFF && imgBuf[1] === 0xD8;
+    const baseNoExt = safeName.replace(/\.[^.]+$/, "") || "kqxs";
+    const primaryFilename = isJpgPrimary
+      ? (safeName.toLowerCase().endsWith(".jpg") || safeName.toLowerCase().endsWith(".jpeg") ? safeName : `${baseNoExt}.jpg`)
+      : (safeName.toLowerCase().endsWith(".png") ? safeName : `${baseNoExt}.png`);
+    const { width, height } = parseImageSizeFromBuffer(imgBuf);
+    const primaryAttachment = {
+      data: imgBuf,
+      filename: primaryFilename,
+      metadata: {
+        totalSize: imgBuf.length,
+        width,
+        height,
+      },
+    };
+
+    let jpgBuf = null;
+    let jpgAttachment = null;
+    if (jpegB64) {
+      jpgBuf = Buffer.from(jpegB64, "base64");
+      const { width: jw, height: jh } = parseImageSizeFromBuffer(jpgBuf);
+      const jName = jpegSafeName
+        ? (jpegSafeName.toLowerCase().endsWith(".jpg") || jpegSafeName.toLowerCase().endsWith(".jpeg") ? jpegSafeName : `${jpegSafeName}.jpg`)
+        : `${baseNoExt}.jpg`;
+      jpgAttachment = {
+        data: jpgBuf,
+        filename: jName,
         metadata: {
-          totalSize: imgBuf.length,
-          width,
-          height,
+          totalSize: jpgBuf.length,
+          width: jw,
+          height: jh,
         },
       };
-      markBotSending(threadId, caption, true);
-      const result = await currentApi.sendMessage({ msg: caption, attachments: [attachment] }, threadId, tType);
-      markBotSentResult(result);
-      return sendJson(res, 200, { success: true, result });
-    } catch (err) {
-      console.error("[ZaloBridge] send_image error:", err?.message || err);
-      return sendJson(res, 500, { success: false, error: err?.message || String(err) });
     }
+
+    markBotSendingBoth(threadId, targetThreadId, "", true);
+
+    let imgResult = null;
+    let usedStrategy = "";
+    const attemptErrors = [];
+
+    const attempts = [
+      {
+        name: "buffer_primary",
+        run: async () => await currentApi.sendMessage({ msg: "", attachments: [primaryAttachment] }, targetThreadId, tType),
+      },
+    ];
+    if (jpgAttachment) {
+      attempts.push({
+        name: "buffer_jpeg",
+        run: async () => await currentApi.sendMessage({ msg: "", attachments: [jpgAttachment] }, targetThreadId, tType),
+      });
+    }
+    attempts.push({
+      name: "tempfile",
+      run: async () => {
+        const useBuf = jpgBuf || imgBuf;
+        const ext = jpgBuf || isJpgPrimary ? ".jpg" : ".png";
+        const tmpPath = path.join(os.tmpdir(), "zlo_" + Date.now() + "_" + Math.random().toString(36).slice(2, 8) + ext);
+        fs.writeFileSync(tmpPath, useBuf);
+        try {
+          return await currentApi.sendMessage({ msg: "", attachments: [tmpPath] }, targetThreadId, tType);
+        } finally {
+          try {
+            if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+          } catch (_) {}
+        }
+      },
+    });
+
+    for (const att of attempts) {
+      try {
+        imgResult = await att.run();
+        usedStrategy = att.name;
+        break;
+      } catch (err) {
+        attemptErrors.push(`${att.name}: ${formatZaloError(err)}`);
+      }
+    }
+
+    if (imgResult) {
+      markBotSentResult(imgResult);
+      if (caption) {
+        try {
+          markBotSendingBoth(threadId, targetThreadId, caption, false);
+          const textResult = await currentApi.sendMessage({ msg: caption }, targetThreadId, tType);
+          markBotSentResult(textResult);
+        } catch (tErr) {
+          return sendJson(res, 200, {
+            success: true,
+            image_sent: true,
+            text_sent: false,
+            strategy: usedStrategy,
+            warning: "Đã gửi ảnh KQXS nhưng lỗi gửi phần chữ (" + formatZaloError(tErr, "sendText") + ")",
+            result: imgResult,
+          });
+        }
+      }
+      return sendJson(res, 200, {
+        success: true,
+        image_sent: true,
+        text_sent: Boolean(caption),
+        strategy: usedStrategy,
+        result: imgResult,
+      });
+    }
+
+    const combinedErr = attemptErrors.join(" | ");
+    console.error("[ZaloBridge] send_image failed:", threadId, "-> target:", targetThreadId, "type:", tType, combinedErr);
+
+    if (caption) {
+      try {
+        markBotSendingBoth(threadId, targetThreadId, caption, false);
+        const fbRes = await currentApi.sendMessage({ msg: caption }, targetThreadId, tType);
+        markBotSentResult(fbRes);
+        return sendJson(res, 200, {
+          success: true,
+          image_sent: false,
+          text_sent: true,
+          warning: "Đã gửi bản chữ KQXS nhưng Zalo từ chối gửi ảnh (" + combinedErr + ")",
+          result: fbRes,
+        });
+      } catch (fbErr) {
+        return sendJson(res, 500, {
+          success: false,
+          image_sent: false,
+          text_sent: false,
+          error: combinedErr + " | gửi chữ cũng lỗi: " + formatZaloError(fbErr, "sendText"),
+        });
+      }
+    }
+
+    return sendJson(res, 500, {
+      success: false,
+      image_sent: false,
+      text_sent: false,
+      error: combinedErr,
+    });
   }
 
   if (req.method === "GET" && urlPath === "/zalo/contacts") {
