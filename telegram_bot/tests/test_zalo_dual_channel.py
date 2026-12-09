@@ -232,6 +232,93 @@ class TestZaloDualChannel(unittest.TestCase):
         self.assertEqual(tg_conv["messages"][0]["tag"], "tg_self_sync")
         self.assertIn("Chủ Bảng", tg_conv["messages"][0]["sender_name"])
 
+    def test_convert_image_to_jpeg_and_send_photo_warning_propagation(self):
+        from io import BytesIO
+        from unittest.mock import MagicMock, patch
+        from PIL import Image
+        from lottery_engine import render_xsmb_image
+        import zalo_connector as zc_mod
+        from zalo_connector import ZaloBridgeConnector, convert_image_to_jpeg
+
+        # 1. PNG from render_xsmb_image converts cleanly to JPEG with same dimensions 1036x530
+        kq = {
+            "success": True,
+            "date": "08/12/2026",
+            "is_complete": True,
+            "special_prize": "72985",
+            "special_last2": "85",
+            "special_last3": "985",
+            "prizes": [
+                "72985", "54608", "25935", "04969",
+                "85018", "99695", "69731", "31307", "82269", "11543",
+                "3633", "1746", "0627", "9904",
+                "9719", "1066", "1156", "1553", "6998", "9535",
+                "704", "026", "911",
+                "18", "73", "26", "32",
+            ],
+            "all_last2": ["85"] + ["08"] * 26,
+        }
+        png_bytes = render_xsmb_image(kq)
+        self.assertTrue(png_bytes.startswith(b"\x89PNG\r\n\x1a\n"))
+
+        jpg_bytes = convert_image_to_jpeg(png_bytes)
+        self.assertTrue(jpg_bytes.startswith(b"\xff\xd8"))
+        with Image.open(BytesIO(jpg_bytes)) as im:
+            self.assertEqual(im.format, "JPEG")
+            self.assertEqual(im.size, (1036, 530))
+        # Already JPEG returns empty bytes (no duplicate conversion needed)
+        self.assertEqual(convert_image_to_jpeg(jpg_bytes), b"")
+
+        # 2. ZaloBridgeConnector.send_photo sends PNG + JPEG fallback and preserves warning
+        conn = ZaloBridgeConnector()
+        conn._is_alive = MagicMock(return_value=True)
+        captured_payloads = []
+
+        class FakePostResp:
+            def json(self):
+                return {
+                    "success": True,
+                    "image_sent": False,
+                    "text_sent": True,
+                    "warning": "Đã gửi bản chữ KQXS nhưng Zalo từ chối gửi ảnh (test)",
+                }
+
+        def fake_post(url, json=None, timeout=None):
+            captured_payloads.append((url, json, timeout))
+            return FakePostResp()
+
+        with patch.object(zc_mod.requests, "post", side_effect=fake_post):
+            ok, warn = conn.send_photo("zalog:6270127769651062767", png_bytes, caption="<b>KQ</b>", filename="xsmb_08-12-2026.png")
+
+        self.assertTrue(ok)
+        self.assertIn("Đã gửi bản chữ KQXS", warn)
+        self.assertEqual(len(captured_payloads), 1)
+        sent_json = captured_payloads[0][1]
+        self.assertEqual(sent_json["thread_id"], "6270127769651062767")
+        self.assertEqual(sent_json["thread_type"], "group")
+        self.assertEqual(sent_json["filename"], "xsmb_08-12-2026.png")
+        self.assertEqual(sent_json["jpeg_filename"], "xsmb_08-12-2026.jpg")
+        self.assertTrue(bool(sent_json.get("jpeg_base64")))
+        self.assertGreaterEqual(captured_payloads[0][2], 30)
+
+        # 3. TelegramBotService.send_kqxs_to_recipients propagates warning from zalo.send_photo
+        svc = TelegramBotService.__new__(TelegramBotService)
+        svc.config = {"zalo_enabled": True, "kqxs_notify_recipients": ["zalog:6270127769651062767"], "owner_chat_id": "100"}
+        svc.is_running = True
+        svc.client_bets = {}
+        svc.known_users = {}
+        svc.chat_conversations = {}
+        svc.log = MagicMock()
+        svc.record_chat_message = MagicMock()
+        svc.zalo = MagicMock()
+        svc.zalo.send_photo = MagicMock(return_value=(True, "Đã gửi bản chữ KQXS nhưng Zalo từ chối gửi ảnh (fallback)"))
+
+        res = svc.send_kqxs_to_recipients(kq)
+        self.assertEqual(res["sent"], 1)
+        self.assertEqual(res["failed"], 0)
+        self.assertTrue(res["details"][0]["ok"])
+        self.assertIn("Zalo từ chối gửi ảnh", res["details"][0]["error"])
+
 
 if __name__ == "__main__":
     unittest.main()
